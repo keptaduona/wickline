@@ -1,12 +1,16 @@
 # Wickline
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-blue.svg)](https://nodejs.org/)
+[![Platform: Windows · macOS · Linux](https://img.shields.io/badge/platform-windows%20%7C%20macOS%20%7C%20linux-lightgrey.svg)](../../releases/latest)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
 English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md)
 
 A free, open-source charting platform.
 - Live crypto, stocks, ETFs, indices, forex and futures, on any timeframe (2m, 45m, 3H…).
 - Option chains with Greeks for US stocks, ETFs, Bitcoin and Ether.
 - 100 built-in indicators, plus your own indicators and strategies written in JavaScript, with backtesting.
-- **Collapsible indicator legend:** click the small up arrow below a chart's indicator labels to collapse its overlay and pane labels; click the down arrow and count to expand. Indicators keep drawing and updating. Each chart remembers its own choice across symbols, timeframes, layouts and restarts. The button also works with Tab, Enter and Space.
 - Drawing tools, price alerts and multi-chart layouts.
 - A community library: publish your scripts for everyone, and add other people's with one click.
 - No account, no API keys, no subscription.
@@ -14,6 +18,57 @@ A free, open-source charting platform.
 **[Download the desktop app](../../releases/latest)** for Windows, macOS or Linux. Everything works out of the box: stocks, crypto, the screener, the heatmap, options, news, the calendar, bar replay and paper trading. You don't need an API key or any setup, and data comes over your own internet connection.
 
 ![Wickline: 1 to 8 resizable charts, indicators, any timeframe, community scripts, news, bar replay with paper trading, option chains, and stock and crypto heatmaps](docs/demo.gif)
+
+## Table of contents
+
+- [About Wickline](#about-wickline)
+- [Quick start](#quick-start)
+- [Features](#features)
+- [Get it](#get-it)
+- [Data sources](#data-sources)
+- [Writing your own indicators](#writing-your-own-indicators)
+- [Sharing scripts with everyone](#sharing-scripts-with-everyone)
+- [Backtesting strategies](#backtesting-strategies)
+- [Adding a built-in indicator](#adding-a-built-in-indicator)
+- [How it works](#how-it-works)
+- [Data notes and limits](#data-notes-and-limits)
+- [Roadmap ideas](#roadmap-ideas)
+- [Contributing](#contributing)
+- [Support & security](#support--security)
+- [License](#license)
+
+## About Wickline
+
+Wickline is an independent, open-source charting and analysis platform for traders. It runs as a desktop app (Electron) or in the browser, with an optional local data server. Markets data comes from public exchanges and feeds over your own internet connection — nothing runs in the cloud, and nothing requires an account.
+
+**Tech stack**
+- Desktop shell: Electron (`desktop/main.mjs`), window on `http://127.0.0.1:41573`
+- Web app: `public/` — static files, no build step
+- Charts: [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache-2.0)
+- Data server: `server.mjs` + `lib/` (Node.js 22+, no dependencies unless proxying)
+- Scripts & strategies: sandboxed JavaScript in Web Workers, with a `ta.*` indicator library and a bar-by-bar backtest engine (`public/js/backtest.js`)
+
+**Requirements**
+- Node.js 22+ (for `npm start` / desktop build)
+- No API key for the desktop app or `npm start`
+
+## Quick start
+
+```bash
+git clone https://github.com/keptaduona/wickline.git
+cd wickline
+npm install
+npm run desktop     # the desktop app
+npm start           # or: the same app in your browser at http://localhost:5173
+```
+
+**Build installers yourself:** `npm run dist` (output in `dist/`). Releases build Windows/macOS/Linux from a tag via `.github/workflows/release.yml`.
+
+**As a static website:** serve the `public/` folder on any static host (GitHub Pages, Netlify, Cloudflare Pages). Stocks there need a visitor-supplied free Twelve Data key; crypto works without one:
+
+```bash
+npx serve public
+```
 
 ## Features
 
@@ -229,91 +284,6 @@ To try that mode locally, serve `public/` with any static server:
 ```bash
 npx serve public
 ```
-
-## Data sources
-
-**The desktop app and `npm start` need no API key.** They come with a small built-in server (`server.mjs`, Node.js 22+, no dependencies unless it goes through a [proxy](#using-a-proxy)). It reads Yahoo Finance and Nasdaq for stocks, and the exchanges' public feeds for crypto.
-- **Yahoo** supplies stocks, ETFs, indices, forex and futures: history, live trades, screeners, news, the economic calendar and earnings.
-- **Binance, Binance Futures, Coinbase, Bybit and OKX** supply crypto, with every trade in real time.
-- **CoinGecko** (its free API, no key) supplies the crypto heatmap's market caps and changes, fetched at most every 3 minutes.
-- **Deribit** (its public API, no key) supplies Bitcoin and Ether option chains in real time. US stock and ETF option chains come from Yahoo, about 15 minutes delayed.
-- **Binance's public archive** ([data.binance.vision](https://data.binance.vision)) supplies older crypto history, and **Alpaca** older US stock history if you add a free key. See below.
-
-```bash
-npm install
-npm start          # http://localhost:5173 — PORT=8080 HOST=0.0.0.0 npm start to change
-```
-
-### Downloaded history
-
-A chart first loads a recent stretch, and you can scroll or replay further back. The older bars are downloaded and kept on your computer, so each month downloads once and then works offline.
-
-- **Crypto** (Binance and Binance Futures, charts under an hour): minute bars back to 2017 from Binance's public archive, each file checked against its published checksum. Hourly and longer charts page back through the exchange as before.
-- **US stocks and ETFs, with a free [Alpaca](https://alpaca.markets) key:** 1-minute bars back to 2016. Add the key under ⚙ (Data sources) → **Alpaca**. It's kept on your computer and sent only to Alpaca.
-- **Without a key:** Yahoo's intraday history is short (1-minute bars for about 30 days, 5- to 30-minute for 60 days, hourly for about two years). Wickline fetches all of it and keeps what it has seen, so a chart's history grows from the day you start using it. Scroll back to where it ends on a US stock and a bar offers to add the free key; once it's added, the older bars load right away.
-- **Replay far back:** a replay years back plays from a window around its date and downloads more as it goes, so only the months it reaches are needed.
-- **Backtests over a date range** (Strategy Tester → Date range) download the months they need first, showing their progress.
-- **Scrolling back** loads the next bars before you reach the edge, from the download wherever it has them.
-- **Small downloads just happen** (the next month when you scroll back, the last few months when you open a chart). **A big one asks first**, on the chart, with its size. While anything downloads, ↓ in the status bar shows it, with progress and Cancel.
-- **Size limit** (2 GB by default, under ⚙ → Downloaded history): when it's full, the symbols you haven't opened for longest are deleted first. You can also turn automatic downloads off, or delete everything.
-
-The desktop app keeps it in its own data folder. With `npm start` it goes to `~/.wickline` (set `WICKLINE_DATA_DIR` for another folder).
-
-### Website version: optional Twelve Data key
-
-This applies only if you host `public/` as a static website. A web page can't read Yahoo's history or Nasdaq directly, because they block it, so a static site has less:
-
-| | Website (static) | Desktop app, or `npm start` |
-| --- | --- | --- |
-| Crypto: Binance, Binance Futures, Coinbase, Bybit, OKX | ✅ live, no key | ✅ |
-| Indicators, scripts, backtesting, drawings, alerts | ✅ | ✅ |
-| Stocks, ETFs, indices, forex: history | ✅ with the visitor's free Twelve Data key | ✅ Yahoo, no key |
-| Stocks, ETFs, indices, forex: live trades | ✅ Yahoo's public stream, no key | ✅ |
-| All US stocks and ETFs in the Markets panel | ✅ prices fill in while markets trade | ✅ live |
-| Symbol search | ✅ | ✅ |
-| Live screeners (top gainers, losers, most active…) | — | ✅ |
-| Stock screener with signals and market insights | — | ✅ |
-| Heatmaps: stocks in 18 markets, crypto | — | ✅ |
-| Options: chains, Greeks, expected move, max pain | — | ✅ |
-| Community scripts | Browse only (they run in the desktop app) | ✅ |
-| News, economic calendar and earnings | — | ✅ |
-| Futures and most world indices | — | ✅ |
-| Downloaded history (crypto back to 2017, US stocks back to 2016 with an Alpaca key) | — | ✅ |
-
-**Visitors who want stock history there** add a free key:
-1. Click the ⚙ (Data sources) in the header, or the button on any stock chart.
-2. Paste a free key from [twelvedata.com](https://twelvedata.com/pricing). It allows 800 requests a day and 8 a minute.
-3. The key is saved only in that browser and sent only to Twelve Data.
-
-Each chart load uses one request. Live prices come from Yahoo's stream and don't use any.
-
-A static site can also skip the key by pointing at someone's running server under ⚙ → *Advanced*.
-
-## Keyboard shortcuts
-
-| Key | Action |
-| --- | --- |
-| Any letter | Open symbol search |
-| A number (`45`, `240`, `4h`, `1D`…), then `Enter` | Change the timeframe (`Tab` searches symbols instead, e.g. `7203.T`) |
-| `/` | Indicators & scripts |
-| `Alt+A` | Create a price alert |
-| `Alt+T` · `Alt+H` · `Alt+V` | Trend line · horizontal line · vertical line |
-| `Alt+R` · `Alt+C` · `Alt+X` | Rectangle · parallel channel · text |
-| `Alt+F` · `Alt+M` · `Alt+W` | Fib retracement · measure · anchored VWAP |
-| `Alt+↑` · `Alt+↓` | Arrow up · arrow down (type its label right after placing it) |
-| `Shift` (while drawing) | Snap the line you are placing or dragging to 0° |
-| `Alt+Enter` | Maximize / restore the active chart |
-| `Shift+→` · `Shift+↓` | In a replay: next candle · play / pause |
-| `Esc` | Cancel drawing / choosing a replay start / close dialog |
-| `Delete` / `Backspace` | Delete the selected drawing |
-| `Ctrl+D` | Duplicate the selected drawing (the copy is selected, ready to drag) |
-| `Ctrl+Z` · `Ctrl+Y` / `Ctrl+Shift+Z` | Undo · redo the last change to the drawings |
-| `Ctrl+S` · `Ctrl+Enter` | In the script editor: save · add to chart |
-
-**Using the toolbar:**
-- Hover a toolbar button and click the small arrow to see more tools in that group.
-- With the cursor tool, click a drawing to select it, then drag it or its handles.
-- In a multi-chart layout, click a chart to make it active. The header, toolbar, watchlist and search act on it. Drag the lines between charts to resize them (double-click one for equal sizes).
 
 ## Symbols
 
@@ -542,6 +512,20 @@ Charts are rendered with [TradingView Lightweight Charts™](https://www.trading
 - More data sources (e.g. Kraken, OKX, or keyed providers like Alpaca/Polygon)
 
 Contributions are welcome. Open an issue or a pull request.
+
+## Contributing
+
+Bug reports, feature ideas, indicator/strategy scripts, documentation improvements and pull requests are welcome.
+1. Open an issue to discuss larger changes before implementing.
+2. Fork the repo, create a branch, and submit a pull request against `main`.
+3. Keep changes focused; add or update tests under `test/` when touching logic.
+4. Run `npm test` to verify offline unit tests before pushing.
+
+## Support & security
+
+- **Questions / bugs:** open a GitHub issue.
+- **Security:** do not open public issues for vulnerabilities. Contact the maintainer through GitHub or see [`SECURITY.md`](SECURITY.md) if present.
+- **Community scripts:** published via GitHub issues in the [`community/`](community/) folder; see its README for moderation details.
 
 ## License
 
