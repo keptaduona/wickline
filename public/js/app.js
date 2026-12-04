@@ -203,6 +203,7 @@ function createView(state) {
       trading.onViewChange(x);
     },
     onStrategy: (x, entry) => tester.onResult(x, entry),
+    onScriptNotice: (x, notice) => toast(`${displayTicker(x.state.symbol)} · ${notice.text}`),
     onAlpacaKey: () => openAlpacaKey(),
     onStatus: (x) => { if (x === activeView) syncStatus(); },
     onUpdate: (x) => { if (x === activeView) syncTitle(); trading.onChartUpdate(x); },
