@@ -6,11 +6,18 @@
 //  BYBITF  Bybit perpetuals       "BYBITF:BTCUSDT"  (shown as BTCUSDT.P)
 //  OKX     OKX spot               "OKX:BTC-USDT"
 //  OKXF    OKX perpetual swaps    "OKXF:BTC-USDT"   (shown as BTC-USDT.P; OKX's own id is BTC-USDT-SWAP)
+//  BITSTAMP Bitstamp spot         "BITSTAMP:BTCUSD" (its own module: bitstamp.js, with a local bar cache)
+//  HYPERLIQUID Hyperliquid perps  "HYPERLIQUID:BTC"  (shown as BTC.P; hyperliquid.js, same local cache)
 
 import { t } from './i18n.js';
 import { basePlan, aggregateUtc, utcBucket } from './timeframes.js';
+import { BITSTAMP_ADAPTER, bitstampMarket } from './bitstamp.js';
+import { HYPERLIQUID_ADAPTER, hyperliquidMarket } from './hyperliquid.js';
 
-const NAMES = { BYBIT: 'Bybit', BYBITF: 'Bybit Futures', OKX: 'OKX', OKXF: 'OKX Futures' };
+const NAMES = {
+  BYBIT: 'Bybit', BYBITF: 'Bybit Futures', OKX: 'OKX', OKXF: 'OKX Futures',
+  BITSTAMP: 'Bitstamp', HYPERLIQUID: 'Hyperliquid',
+};
 
 /** Seconds to add to UTC so intraday bars show in the viewer's local time. */
 const localOffset = () => -new Date().getTimezoneOffset() * 60;
@@ -63,6 +70,8 @@ export const EXCHANGE_SOURCES = {
   BYBITF: { name: NAMES.BYBITF, crypto: true, suffix: '.P' },
   OKX: { name: NAMES.OKX, crypto: true },
   OKXF: { name: NAMES.OKXF, crypto: true, suffix: '.P' },
+  BITSTAMP: { name: NAMES.BITSTAMP, crypto: true },
+  HYPERLIQUID: { name: NAMES.HYPERLIQUID, crypto: true, suffix: '.P' },
 };
 export const isExchangeSource = (src) => !!EXCHANGE_SOURCES[src];
 
@@ -150,8 +159,14 @@ const ADAPTERS = {
     },
     ping: () => 'ping',
   },
+  bitstamp: BITSTAMP_ADAPTER,
+  hyperliquid: HYPERLIQUID_ADAPTER,
 };
-const adapterOf = (src) => (src === 'BYBIT' || src === 'BYBITF' ? ADAPTERS.bybit : ADAPTERS.okx);
+const adapterOf = (src) => (src === 'BITSTAMP'
+  ? ADAPTERS.bitstamp
+  : src === 'HYPERLIQUID'
+    ? ADAPTERS.hyperliquid
+    : src === 'BYBIT' || src === 'BYBITF' ? ADAPTERS.bybit : ADAPTERS.okx);
 
 /** Parses a WebSocket message (OKX answers a ping with a bare "pong"). */
 const parse = (data) => { try { return JSON.parse(data); } catch { return null; } };
@@ -230,7 +245,10 @@ export class ExchangeFeed {
   }
 
   /** Every trade moves the price; the official candles are fetched again every 30 s to stay exact. */
-  subscribe({ bars, tick, status }) {
+  subscribe(opts) {
+    // An exchange without a socket of ours (Bitstamp, Hyperliquid) keeps its own loop for the live part.
+    if (this.ex.subscribeFeed) return this.ex.subscribeFeed(this, opts);
+    const { bars, tick, status } = opts;
     let retry = 0, host = 0;
     const connect = () => {
       if (this.closed) return;
@@ -290,6 +308,8 @@ const PERP_QUOTES = new Set(['USDT', 'USDC']);
  */
 export async function exchangeMarket(src) {
   const pct = (last, open) => (open ? ((last - open) / open) * 100 : null);
+  if (src === 'BITSTAMP') return bitstampMarket();
+  if (src === 'HYPERLIQUID') return hyperliquidMarket();
   if (src === 'BYBIT' || src === 'BYBITF') {
     const cat = bybitCat(src);
     const [inst, tick] = await Promise.all([
@@ -339,6 +359,7 @@ export function exchangeList(src) {
  */
 export function streamExchangeQuotes(stream, src, tickers, gen) {
   const ex = adapterOf(src);
+  if (ex.pollQuotes) return ex.pollQuotes(stream, src, tickers, gen); // no socket: REST polling
   const last = new Map(); // ticker -> { last, open }: perpetual updates carry only what changed
   const put = (ticker, upd) => {
     const q = { ...last.get(ticker) };

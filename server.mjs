@@ -59,6 +59,7 @@ export const PAGE_CONNECT_SRC = [
   'https://api.exchange.coinbase.com', 'wss://ws-feed.exchange.coinbase.com',
   'https://api.bybit.com', 'https://api.bytick.com', 'wss://stream.bybit.com', 'wss://stream.bytick.com',
   'https://www.okx.com', 'https://aws.okx.com', 'wss://ws.okx.com:8443',
+  'https://api.hyperliquid.xyz',
   'https://api.twelvedata.com', 'wss://streamer.finance.yahoo.com',
   'https://raw.githubusercontent.com', 'https://api.github.com',
 ];
@@ -1266,6 +1267,10 @@ function handleStream(url, req, res) {
 // on GitHub Pages pointed at this server in its settings).
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
+// The Hyperliquid requests the wallet-free public API is asked for (the app has no key: market
+// lists, current prices and candles).
+const HL_TYPES = new Set(['meta', 'metaAndAssetCtxs', 'candleSnapshot', 'allMids', 'spotMeta']);
+
 function sendJson(res, status, body) {
   res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', ...CORS });
   res.end(JSON.stringify(body));
@@ -1347,6 +1352,32 @@ async function handleApi(url, req, res) {
       const q = (p.get('q') || '').trim();
       return sendJson(res, 200, q ? await yahooSearch(q) : []);
     }
+    // Bitstamp's public endpoints, relayed for networks where the browser can't reach the exchange
+    // (js/bitstamp.js falls back to this after a direct call fails; the server may have a proxy set).
+    if (url.pathname.startsWith('/api/bitstamp/')) {
+      const rest = url.pathname.slice('/api/bitstamp'.length);
+      if (!/^\/(?:markets|ticker|ohlc)(?:\/[a-z0-9_-]+)?\/?$/i.test(rest)) return sendJson(res, 404, { error: 'Not found' });
+      const r = await fetch(`https://www.bitstamp.net/api/v2${rest}${url.search}`, {
+        headers: { 'User-Agent': 'Wickline (https://github.com/keptaduona/wickline)' },
+        signal: AbortSignal.timeout(20000),
+      });
+      res.writeHead(r.status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', ...CORS });
+      return res.end(Buffer.from(await r.arrayBuffer()));
+    }
+    // Hyperliquid's public API takes POST bodies; relayed for networks where the browser can't reach
+    // the exchange (js/hyperliquid.js falls back to this after a direct call fails).
+    if (url.pathname === '/api/hyperliquid') {
+      const body = await readJson(req, 8192);
+      if (!HL_TYPES.has(body?.type)) return sendJson(res, 400, { error: 'Unsupported request' });
+      const r = await fetch('https://api.hyperliquid.xyz/info', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Wickline (https://github.com/keptaduona/wickline)' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
+      });
+      res.writeHead(r.status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store', ...CORS });
+      return res.end(Buffer.from(await r.arrayBuffer()));
+    }
     return sendJson(res, 404, { error: 'Not found' });
   } catch (e) {
     return sendJson(res, e.status || 502, { error: e.message || String(e) });
@@ -1389,7 +1420,8 @@ async function routeRequest(req, res) {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
   const historyPost = req.method === 'POST' && url.pathname.startsWith('/api/history/');
-  if (req.method !== 'GET' && !historyPost) { res.writeHead(405); return res.end(); }
+  const infoPost = req.method === 'POST' && url.pathname === '/api/hyperliquid';
+  if (req.method !== 'GET' && !historyPost && !infoPost) { res.writeHead(405); return res.end(); }
   if (url.pathname.startsWith('/api/')) return handleApi(url, req, res);
 
   let rel;

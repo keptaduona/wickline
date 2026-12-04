@@ -847,9 +847,9 @@ async function searchList(src, list, q, limit) {
   const plain = Q.replace(/-/g, '');
   const scored = [];
   for (const s of await list) {
-    const t = s.ticker.replace(/-/g, '');
+    const t = s.ticker.toUpperCase().replace(/-/g, ''); // Hyperliquid names some coins kPEPE, kBONK
     let rank;
-    if (t === plain || s.base === plain) rank = 0;
+    if (t === plain || String(s.base || '').toUpperCase() === plain) rank = 0;
     else if (t === `${plain}USDT` || t === `${plain}USD`) rank = 0.5;
     else if (t.startsWith(plain)) rank = 1;
     else if (t.includes(plain)) rank = 2;
@@ -903,7 +903,8 @@ export async function searchYahoo(query) {
 
 /**
  * Every instrument of a market, with last price and change:
- *  us-stocks (all US-listed stocks), us-etfs, binance, binancef, coinbase, bybit, bybitf, okx, okxf.
+ *  us-stocks (all US-listed stocks), us-etfs, binance, binancef, coinbase, bybit, bybitf, okx, okxf,
+ *  bitstamp, hyperliquid.
  * Returns [{ full, ticker, name, price, change, rank, sector }]; rank = popularity (higher first).
  */
 export async function loadUniverse(id) {
@@ -950,7 +951,7 @@ export async function loadUniverse(id) {
         };
       });
     }
-    case 'bybit': case 'bybitf': case 'okx': case 'okxf': {
+    case 'bybit': case 'bybitf': case 'okx': case 'okxf': case 'bitstamp': case 'hyperliquid': {
       const src = id.toUpperCase();
       return (await exchangeMarket(src)).map((r) => ({
         full: `${src}:${r.ticker}`, ticker: r.ticker + (SOURCES[src].suffix || ''), name: pairName(src, r.base, r.quote),
