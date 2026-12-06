@@ -256,6 +256,16 @@ body[data-resizing] .cell { pointer-events: none; }
   border: 1px solid var(--accent);
 }
 .chart-host.drawing { cursor: crosshair; }
+/* The volume band's top edge (chart-view.js): drag it to resize the band, double-click to hide it. */
+.vol-mover {
+  position: absolute; z-index: 5; height: 9px; margin-top: -4px;
+  cursor: ns-resize; touch-action: none;
+}
+.vol-mover::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 1px;
+  background: var(--border); opacity: 0.6;
+}
+.vol-mover:hover::before, .vol-mover.on::before { background: var(--accent); opacity: 1; }
 .charts.middle-erasing, .charts.middle-erasing * {
   cursor: default !important;
 }
@@ -711,6 +721,8 @@ body.popout .hide-popout { display: none; }
 .sr-badge[data-src="coinbase"] { --src: #3B82F6; }
 .sr-badge[data-src="bybit"] { --src: #F7A600; }
 .sr-badge[data-src="okx"] { --src: #9CA3AF; }
+.sr-badge[data-src="bitstamp"] { --src: #00A86B; }
+.sr-badge[data-src="hyperliquid"] { --src: #97FCE4; }
 .sr-badge[data-src="yahoo"] { --src: #8B5CF6; }
 .sr-badge[data-src="twelvedata"] { --src: #14B8A6; }
 .sr-badge[data-src="cmc"] { --src: #3861FB; }

@@ -18,6 +18,8 @@ export const MARKET_GROUPS = [
   { id: 'all:bybitf', title: t('mk.g.allBybitf'), universe: 'bybitf', filterLabel: t('mk.f.allQuoteCoins') },
   { id: 'all:okx', title: t('mk.g.allOkx'), universe: 'okx', filterLabel: t('mk.f.allQuoteCoins') },
   { id: 'all:okxf', title: t('mk.g.allOkxf'), universe: 'okxf', filterLabel: t('mk.f.allQuoteCoins') },
+  { id: 'all:bitstamp', title: t('mk.g.allBitstamp'), universe: 'bitstamp', filterLabel: t('mk.f.allQuoteCurrencies') },
+  { id: 'all:hyperliquid', title: t('mk.g.allHyperliquid'), universe: 'hyperliquid' },
   {
     id: 'indices', title: t('mk.g.indices'),
     items: y([

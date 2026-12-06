@@ -31,6 +31,13 @@ const FLUSH_MS = 100;        // live redraws at most ~10 times per second per ch
 const SCRIPT_MIN_MS = 250;   // user scripts re-run at most ~4 times per second per chart
 const COMPARE_COLORS = ['#FF9800', '#E040FB', '#00BCD4', '#FFEB3B', '#4CAF50', '#F06292'];
 
+// The volume band: its height as a share of the pane, the gap above it that keeps the candles'
+// lowest wicks off the histogram, and the range the separator can be dragged between.
+const VOL_HEIGHT = 0.18;
+const VOL_GAP = 0.03;
+const VOL_MIN = 0.08;
+const VOL_MAX = 0.45;
+
 export const CHART_TYPES = ['candles', 'hollow', 'heikin', 'bars', 'line', 'linemarkers', 'stepline', 'area', 'baseline', 'columns']
   .map((id) => [id, t(`chart.type.${id}`)]);
 
@@ -338,6 +345,7 @@ export class ChartView {
     const legendId = `indicator-legend-${uid()}`;
     this.el.innerHTML = `
       <div class="chart-host"></div>
+      <div class="vol-mover" hidden title="${t('chart.volumeBandHint')}"></div>
       <div class="legend">
         <div class="lg-title"><span class="lg-name"></span><span class="lg-meta"></span>
           <button class="lg-all" data-act="all-eye" hidden></button>
@@ -409,6 +417,11 @@ export class ChartView {
       <div class="overlay error" hidden></div>`;
     host.append(this.el);
     this.chartEl = this.el.querySelector('.chart-host');
+    this.volMover = this.el.querySelector('.vol-mover');
+    // Saved across charts and visits: the volume band's height is a personal preference.
+    const volSaved = Number(store.get('volHeight', VOL_HEIGHT));
+    this.volHeight = Number.isFinite(volSaved) ? Math.min(VOL_MAX, Math.max(VOL_MIN, volSaved)) : VOL_HEIGHT;
+    this.volDrag = null;
 
     this.chart = LWC.createChart(this.chartEl, {
       ...chartOptions(currentTheme),
@@ -646,7 +659,7 @@ export class ChartView {
     });
 
     const toLatest = this.q('.to-latest');
-    toLatest.addEventListener('click', () => { this.chart.timeScale().scrollToRealTime(); toLatest.hidden = true; });
+    toLatest.addEventListener('click', () => { this.pinned = false; this.chart.timeScale().scrollToRealTime(); toLatest.hidden = true; });
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       this.updateToLatest(range);
       this.loadOlderAhead(range);
@@ -683,9 +696,27 @@ export class ChartView {
     });
     this.q('.qt-qty').addEventListener('change', (e) => this.hooks.onQuickQty?.(this, Number(e.target.value)));
 
-    this.resizeObserver = new ResizeObserver(() => this.positionPaneLegends());
+    // The chart stays on the newest candles until the reader moves it: the first drag, wheel or the
+    // "go to the latest candle" button ends that.
+    this.pinned = false;
+    this.chartEl.addEventListener('pointerdown', () => { this.pinned = false; }, true);
+    this.chartEl.addEventListener('wheel', () => { this.pinned = false; }, { passive: true, capture: true });
+    this.resizeObserver = new ResizeObserver(() => {
+      this.positionPaneLegends();
+      this.placeVolumeMover();
+      // A chart opened before its pane got its size (the first layout, a cell resized while loading)
+      // lands on the newest candles here: the time scale recalculates its range on every resize.
+      if (this.pinned) this.showLatest();
+    });
     this.resizeObserver.observe(this.chartEl);
     this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => this.positionPaneLegends()));
+
+    // The volume band's top edge: drag it to resize the band, double-click it to hide the volume.
+    this.volMover.addEventListener('pointerdown', (e) => this.startVolumeDrag(e));
+    this.volMover.addEventListener('pointermove', (e) => this.moveVolumeDrag(e));
+    this.volMover.addEventListener('pointerup', (e) => this.endVolumeDrag(e));
+    this.volMover.addEventListener('pointercancel', (e) => this.endVolumeDrag(e));
+    this.volMover.addEventListener('dblclick', () => this.hideVolumeBand());
 
     const onLegendClick = (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -964,7 +995,6 @@ export class ChartView {
     }
     const first = entry.series[0]?.api;
     if (!first) return;
-    if (def.scale === 'volume') c.priceScale('volume', 0).applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     entry.levelLines = (def.levels || []).map((level, k) => first.createPriceLine({
       price: level, color: def.levelColors?.[k] || THEMES[currentTheme].level,
       lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false,
@@ -1326,7 +1356,79 @@ export class ChartView {
     } finally {
       this.rebuilding = false;
     }
+    this.applyVolumeBands();
     this.buildLegend();
+  }
+
+  /**
+   * Volume is an overlay of the price pane (so it stays behind the candles), which means the price
+   * scale has to give up the bottom of the pane for it: candles drawn to the pane's edge would sit
+   * on top of the histogram. The band is followed by a gap, and its top edge can be dragged
+   * (placeVolumeMover); without a volume indicator the price takes the whole pane again.
+   */
+  applyVolumeBands() {
+    const vol = this.state.indicators.some((i) => i.type === 'volume' && !isHidden(i));
+    const h = this.volHeight;
+    const margins = vol ? { top: 0.1, bottom: h + VOL_GAP } : { top: 0.1, bottom: 0.12 };
+    try {
+      this.chart.priceScale('volume', 0).applyOptions({ scaleMargins: { top: 1 - h, bottom: 0 } });
+      this.chart.priceScale('right', 0).applyOptions({ scaleMargins: margins });
+    } catch { /* no pane yet */ }
+    this.placeVolumeMover();
+  }
+
+  /** Puts the band's edge line where the histogram starts, and hides it when there is no volume. */
+  placeVolumeMover() {
+    const el = this.volMover;
+    if (!el) return;
+    const vol = this.state.indicators.some((i) => i.type === 'volume' && !isHidden(i));
+    let pane = null;
+    if (vol && this.main) {
+      try { pane = this.main.getPane().getHTMLElement(); } catch { pane = null; }
+    }
+    const host = this.chartEl.getBoundingClientRect();
+    const r = pane?.getBoundingClientRect();
+    if (!r?.height) { el.hidden = true; return; }
+    el.hidden = false;
+    el.style.left = `${Math.round(r.left - host.left)}px`;
+    el.style.width = `${Math.round(r.width)}px`;
+    el.style.top = `${Math.round(r.top - host.top + (1 - this.volHeight) * r.height)}px`;
+  }
+
+  startVolumeDrag(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    let pane = null;
+    try { pane = this.main?.getPane().getHTMLElement(); } catch { pane = null; }
+    const height = pane?.getBoundingClientRect().height || this.chartEl.getBoundingClientRect().height;
+    if (!height) return;
+    this.volDrag = { y: e.clientY, height, h: this.volHeight };
+    try { this.volMover.setPointerCapture(e.pointerId); } catch { /* no pointer capture */ }
+    this.volMover.classList.add('on');
+  }
+
+  moveVolumeDrag(e) {
+    const d = this.volDrag;
+    if (!d) return;
+    const next = Math.min(VOL_MAX, Math.max(VOL_MIN, d.h - (e.clientY - d.y) / d.height));
+    if (Math.abs(next - this.volHeight) < 0.002) return;
+    this.volHeight = next;
+    this.applyVolumeBands();
+  }
+
+  endVolumeDrag(e) {
+    if (!this.volDrag) return;
+    this.volDrag = null;
+    try { this.volMover.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    this.volMover.classList.remove('on');
+    store.set('volHeight', this.volHeight); // remembered for every chart and the next visit
+  }
+
+  /** Double-clicking the edge hides the volume; the legend's eye brings it back. */
+  hideVolumeBand() {
+    const inst = this.state.indicators.find((i) => i.type === 'volume' && !isHidden(i));
+    if (inst) this.setIndicatorHidden(inst.id, true);
   }
 
   // --- public actions (called by the app shell) ----------------------------------------
@@ -1382,6 +1484,7 @@ export class ChartView {
     if (!entry) return;
     setHiddenFlag(entry.inst, hidden);
     applyEntryVisibility(entry);
+    this.applyVolumeBands(); // a hidden volume gives its band back to the price
     this.buildLegend();
     this.hooks.onChange?.(this);
   }
@@ -1415,6 +1518,7 @@ export class ChartView {
     if (this.state.activeStrategy === id) this.state.activeStrategy = null; // the last one left takes its place
     this.applyStrategyFocus();
     if (settings.view === this) closeSettings();
+    this.applyVolumeBands();
     this.buildLegend();
     this.hooks.onChange?.(this);
   }
@@ -1702,6 +1806,7 @@ export class ChartView {
       this.renderAll(true);
       this.updateTitle();
       this.applyAlertLines();
+      this.applyVolumeBands(); // the pane is laid out by now: the band's edge can be placed
       this.setExtended(null); // a new symbol starts without an extended-hours price
       for (const e of this.compareEntries.values()) this.loadCompare(e);
       this.hooks.onChange?.(this);
@@ -1892,14 +1997,25 @@ export class ChartView {
    * different price) would otherwise open into empty space.
    */
   resetView() {
-    const n = this.bars.length;
     const series = [this.main];
     for (const entry of this.live.values()) for (const { api } of entry.series) series.push(api);
     for (const e of this.compareEntries.values()) if (e.series) series.push(e.series);
     for (const s of series) {
       try { s.priceScale().applyOptions({ autoScale: true }); } catch { /* series without a scale */ }
     }
-    this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-5, n - 150), to: n + 10 });
+    // The new bars reach the time scale on the next frame and a pane still being laid out can move
+    // the range again after that, so the view stays pinned to the newest candles (resetView) until
+    // the reader drags or scrolls the chart.
+    this.pinned = !this.replay;
+    this.showLatest();
+    requestAnimationFrame(() => { if (this.pinned) this.showLatest(); });
+  }
+
+  /** The newest 150 bars, or the whole history when it is shorter. */
+  showLatest() {
+    const n = this.bars.length;
+    if (!n) return;
+    try { this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-5, n - 150), to: n + 10 }); } catch { /* disposed */ }
   }
 
   /** The "go to the latest candle" button: shown while the newest candle is off the right edge (issue #7). */
