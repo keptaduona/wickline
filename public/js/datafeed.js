@@ -18,6 +18,7 @@ import { t } from './i18n.js';
 import { tfById, basePlan, aggregateUtc, groupBars, utcBucket, sessionStart, overnightStart, multiBase, multiKey, groupMulti, skipsWeekends } from './timeframes.js';
 import { EXCHANGE_SOURCES, isExchangeSource, ExchangeFeed, exchangeMarket, exchangeList, streamExchangeQuotes } from './crypto-exchanges.js';
 import { CryptocapFeed, streamCryptocapQuotes } from './cryptocap.js';
+import { VciFeed, searchVci, vciUniverse, streamVciQuotes } from './vci.js';
 import { isFormula, formulaOf, formulaLabel, formulaQuote } from './formula.js';
 import { FormulaFeed } from './formula-feed.js';
 
@@ -31,6 +32,7 @@ export const SOURCES = {
   COINBASE: { name: 'Coinbase', crypto: true },
   ...EXCHANGE_SOURCES,
   CRYPTOCAP: { name: 'CoinMarketCap', crypto: false },
+  VCI: { name: 'Vietcap', crypto: false },
   YAHOO: { name: 'Yahoo Finance', crypto: false },
   FORMULA: { get name() { return t('formula.source'); }, crypto: false }, // follows the UI language
 };
@@ -828,6 +830,7 @@ export function createFeed(symbol, tf) {
   if (source === 'COINBASE') return new CoinbaseFeed(ticker, tf);
   if (isExchangeSource(source)) return new ExchangeFeed(source, ticker, tf);
   if (source === 'CRYPTOCAP') return new CryptocapFeed(ticker, tf);
+  if (source === 'VCI') return new VciFeed(ticker, tf);
   return new YahooFeed(ticker, tf);
 }
 
@@ -983,6 +986,8 @@ export async function loadUniverse(id) {
         price: r.price, change: r.change, rank: r.rank, sector: r.quote || t('feed.otherSector'),
       }));
     }
+    case 'vietnam':
+      return vciUniverse();
     default:
       throw new Error(`Unknown market ${id}`);
   }
@@ -1061,7 +1066,9 @@ export class QuoteStream {
     if (by.COINBASE) this.startCoinbase(by.COINBASE, gen);
     for (const src of Object.keys(EXCHANGE_SOURCES)) if (by[src]) streamExchangeQuotes(this, src, by[src], gen);
     if (by.CRYPTOCAP) streamCryptocapQuotes(this, by.CRYPTOCAP, gen);
-    const yahoo = Object.entries(by).filter(([k]) => !SOURCES[k]?.crypto && k !== 'CRYPTOCAP').flatMap(([, v]) => v);
+    if (by.VCI) streamVciQuotes(this, by.VCI, gen);
+    // VCI quotes come from its own price board above, so its symbols are not sent to Yahoo.
+    const yahoo = Object.entries(by).filter(([k]) => !SOURCES[k]?.crypto && k !== 'CRYPTOCAP' && k !== 'VCI').flatMap(([, v]) => v);
     if (yahoo.length) this.startYahoo(yahoo, gen);
   }
 

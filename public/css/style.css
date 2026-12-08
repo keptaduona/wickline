@@ -741,6 +741,7 @@ body.popout .hide-popout { display: none; }
 .sr-badge[data-src="yahoo"] { --src: #8B5CF6; }
 .sr-badge[data-src="twelvedata"] { --src: #14B8A6; }
 .sr-badge[data-src="cmc"] { --src: #3861FB; }
+.sr-badge[data-src="vci"] { --src: #008C4B; }
 .sr-empty { padding: 18px 12px; color: var(--muted); }
 .sr-row.sr-formula { grid-template-columns: auto minmax(0, 1fr) auto; }
 .sr-formula .sr-ticker { color: var(--accent-text); }

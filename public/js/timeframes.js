@@ -103,6 +103,8 @@ export const NATIVE = {
   // server's merging of close points would fold together. 90m from 30m has the same 60 days.
   yahoo: { '1m': '1m', '2m': '2m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '60m', '1D': '1d', '1W': '1wk', '1M': '1mo' },
   twelvedata: { '1m': '1min', '5m': '5min', '15m': '15min', '30m': '30min', '45m': '45min', '1h': '1h', '2h': '2h', '4h': '4h', '8h': '8h', '1D': '1day', '1W': '1week', '1M': '1month' },
+  // VCI's chart endpoint serves minutes, hours and days; weeks and months are grouped from days.
+  vci: { '1m': '1m', '1h': '1h', '1D': '1D' },
 };
 
 // Days of intraday history Yahoo serves per interval: 1m about a week, hourly two years, the

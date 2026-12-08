@@ -609,9 +609,11 @@ function syncHeader() {
   $('#source').textContent = v.source === 'FORMULA' ? t('formula.sourceNote')
     : src?.crypto
     ? t('app.src.crypto', { name: src.name })
-    : modeNow === 'static'
-      ? t('app.src.static')
-      : t('app.src.yahoo');
+    : v.source === 'VCI'
+      ? t('app.src.vci')
+      : modeNow === 'static'
+        ? t('app.src.static')
+        : t('app.src.yahoo');
 }
 
 // ---------------------------------------------------------------------------

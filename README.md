@@ -27,7 +27,7 @@ A free, open-source charting platform.
   - Every pair on Binance (3,000+), Binance Futures (800+), Coinbase (500+), Bybit and OKX (spot and perpetuals, 500 to 1,200 each).
 - **Curated lists:** 283 hand-picked instruments in 12 groups (world indices, European and Asian stocks, forex, commodities, futures, bond yields…).
 - **Live screeners:** top gainers, losers, most active, trending, and more.
-- **Symbol search:** one box searches every source at once (stocks, funds, indices, forex, futures and every crypto exchange). Each result shows its exchange and where its data comes from (Yahoo, Binance, Binance Futures, Coinbase, Bybit, OKX). Forex-style metal codes work too: XAUUSD and XAGUSD find gold and silver futures.
+- **Symbol search:** one box searches every source at once (stocks, funds, indices, forex, futures and every crypto exchange). Each result shows its exchange and where its data comes from (Yahoo, Binance, Binance Futures, Coinbase, Bybit, OKX, Vietcap). Forex-style metal codes work too: XAUUSD and XAGUSD find gold and silver futures.
 - **Formula charts:** type a spread or ratio in the search, such as `GC=F/SI=F`, `(AAPL+MSFT)/2` or `BINANCE:BTCUSDT-BINANCEF:BTCUSDT`, and pick **Chart formula** (the top result). It uses `+ - * /`, brackets, minus signs and numbers, with up to 10 symbols. Put a ticker with a dash in quotes: `"BTC-USD"/"ETH-USD"`. Each symbol comes from its own source on the chart's timeframe; candles are kept only where every symbol has one, and update live when any of them trades. A formula works like any symbol: watchlists, alerts, indicators, drawings, replay, backtests and saved layouts. Click a symbol in the formula to see its results, and pick one to set its market (it becomes `YAHOO:TSLA`, for example); a formula whose symbols all have a market charts without looking them up. Click the title to edit it.
 - **Network proxy** for places where Yahoo, Binance or GitHub are blocked: the desktop app uses your system proxy, or an HTTP or SOCKS5 proxy you set (Clash, v2rayN…). Every data source, news and the update check go through it, and a change applies at once. See [Using a proxy](#using-a-proxy).
 
@@ -246,6 +246,7 @@ npx serve public
 
 **The desktop app and `npm start` need no API key.** They come with a small built-in server (`server.mjs`, Node.js 22+, no dependencies unless it goes through a [proxy](#using-a-proxy)). It reads Yahoo Finance and Nasdaq for stocks, and the exchanges' public feeds for crypto.
 - **Yahoo** supplies stocks, ETFs, indices, forex and futures: history, live trades, screeners, news, the economic calendar and earnings.
+- **Vietcap (VCI)** supplies Vietnamese stocks (HOSE, HNX, UPCOM) and the VN indices, no key needed, through the server: `VCI:HPG`, `VCI:VNINDEX`. Its API only answers its own site, so the server asks it instead.
 - **Binance, Binance Futures, Coinbase, Bybit and OKX** supply crypto, with every trade in real time.
 - **CoinGecko** (its free API, no key) supplies the crypto heatmap's market caps and changes, fetched at most every 3 minutes.
 - **CoinMarketCap** (the data its own website uses, no key) supplies crypto market cap and dominance (`CRYPTOCAP:TOTAL`, `CRYPTOCAP:BTC.D`…), daily since 2013. It's kept on your computer, so after the first load only new days are fetched, at most once an hour.
