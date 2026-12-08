@@ -670,6 +670,30 @@ body.popout .hide-popout { display: none; }
   border-top: 1px solid var(--border);
   white-space: nowrap; overflow: hidden;
 }
+/* Footer quick ranges and price scale modes: scrollable when narrow, the picked one accented. */
+.status-ranges, .status-scale { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.status-ranges button, .status-scale button {
+  height: 20px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
+  color: var(--muted); font-size: 11px; font-weight: 600;
+}
+.status-ranges button:hover, .status-scale button:hover { color: var(--text-strong); background: var(--panel-2); }
+.status-ranges button.on, .status-scale button.on { color: var(--on-accent); background: var(--accent); }
+.status-ranges button.busy { opacity: 0.5; }
+.status-scale-opts { display: inline-flex; align-items: center; height: 20px; padding: 0 4px; border-radius: 4px; color: var(--muted); }
+.status-scale-opts:hover { color: var(--text-strong); background: var(--panel-2); }
+.status-scale-opts.on, .status-scale-opts[aria-expanded="true"] { color: var(--text-strong); }
+/* Price scale menu (scale-menu.js): section headers, a check column and a hint under a label. */
+.scale-menu { min-width: 240px; }
+.scale-menu .sm-section {
+  padding: 8px 10px 3px; color: var(--muted);
+  font-size: 10px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+}
+.scale-menu .sm-section:first-child { padding-top: 3px; }
+.scale-menu button { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px 10px; border-radius: var(--radius); text-align: left; }
+.scale-menu button:hover { background: var(--panel-2); }
+.scale-menu .scale-check { width: 12px; flex: none; display: inline-flex; justify-content: center; margin-top: 2px; color: var(--accent); }
+.scale-menu .scale-text { display: flex; flex-direction: column; gap: 1px; }
+.scale-menu .scale-text small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .status { display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .status.live .dot { background: var(--up); box-shadow: 0 0 0 3px rgba(52, 184, 134, 0.2); }
