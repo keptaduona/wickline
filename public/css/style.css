@@ -713,7 +713,30 @@ body.popout .hide-popout { display: none; }
   color: var(--text); background: var(--panel-2); font-weight: 600; font-size: 12px;
 }
 .chip-row button.on { background: var(--accent); color: var(--on-accent); }
+/* Symbol search filters: asset chips and the venue menu under the search box.
+   Chips are text-only, the active one a solid inverted pill; the venue menu is a bordered select
+   with a funnel icon, both 30px tall so the row reads as one control bar. */
+.search-filters { display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; }
+.search-filters .chip-row { padding: 0; flex: 1; min-width: 0; gap: 2px; }
+.search-filters .chip-row button {
+  height: 30px; padding: 0 10px; border-radius: 6px;
+  background: transparent; color: var(--text); font-weight: 500; font-size: 13px;
+}
+.search-filters .chip-row button:hover { background: var(--panel-2); }
+.search-filters .chip-row button.on { background: var(--text-strong); color: var(--panel); font-weight: 600; }
+.search-filters .venue { position: relative; display: flex; align-items: center; flex: none; }
+.search-filters .venue svg { position: absolute; left: 9px; color: var(--text); pointer-events: none; }
+.search-filters .venue .select {
+  height: 30px; max-width: 170px; padding: 0 26px 0 29px;
+  border: 1px solid var(--panel-2); border-radius: 6px;
+  background-color: var(--panel); font-size: 13px;
+}
+.search-filters .venue .select:hover { background-color: var(--panel-2); }
 .search-results, .ind-list { overflow-y: auto; padding: 0 6px 8px; }
+/* The search dialog: the head, search box, filters and foot keep their height; only the results
+   scroll. Without this a long result list squeezes the search box (flex-shrink). */
+.search-card > * { flex: none; }
+.search-card > .search-results { flex: 1 1 auto; min-height: 0; }
 .sr-section {
   padding: 10px 12px 4px; color: var(--muted);
   font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
