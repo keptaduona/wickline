@@ -535,6 +535,7 @@ export default {
   'draw.tool.rect': 'Rectangle',
   'draw.tool.channel': 'Parallel channel',
   'draw.tool.text': 'Text',
+  'draw.tool.priceNote': 'Price note',
   'draw.tool.fib': 'Fib retracement',
   'draw.tool.measure': 'Measure',
   'draw.tool.long': 'Long position',

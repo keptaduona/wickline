@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': 'Rechteck',
   'draw.tool.channel': 'Paralleler Kanal',
   'draw.tool.text': 'Text',
+  'draw.tool.priceNote': 'Preisnotiz',
   'draw.tool.fib': 'Fib-Retracement',
   'draw.tool.measure': 'Messen',
   'draw.tool.long': 'Long-Position',
