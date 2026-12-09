@@ -33,6 +33,7 @@ import { startDownload, whenDownloaded, formatBytes } from './history.js';
 import { chosenZone, clockSeconds, chartSeconds, crosshairText, tickText } from './time-display.js';
 import { settings as appSettings } from './env.js';
 import { futureTimes } from './future-times.js';
+import { VolumeProfileLayer } from './volume-profile-layer.js';
 
 const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
@@ -1110,6 +1111,14 @@ export class ChartView {
       first.attachPrimitive(prim);
       return { prim, target: first };
     });
+    if (def.vpLayer) {
+      // A canvas layer of its own (volume profile): the anchor series stays invisible. The settings
+      // are read through a getter on every frame, so editing them in the dialog applies at once
+      // (onSettingsInput only re-sets the series data; it does not recreate series).
+      const prim = new VolumeProfileLayer(this, () => ({ ...inst.params, ...def.vpLayer }));
+      first.attachPrimitive(prim);
+      entry.layerPrims = [{ prim, target: first }];
+    }
     if (isHidden(inst)) applyEntryVisibility(entry); // hidden with the eye button: stays hidden when rebuilt
   }
 
@@ -1129,6 +1138,8 @@ export class ChartView {
     try {
       for (const { prim, target } of entry.fillPrims || []) { try { target.detachPrimitive(prim); } catch { /* gone */ } }
       entry.fillPrims = [];
+      for (const { prim, target } of entry.layerPrims || []) { try { target.detachPrimitive(prim); } catch { /* gone */ } }
+      entry.layerPrims = [];
       entry.levelLines = [];
       try { entry.markersApi?.detach(); } catch { /* gone */ }
       entry.markersApi = null;
