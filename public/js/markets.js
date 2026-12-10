@@ -171,3 +171,12 @@ export const MARKET_GROUPS = [
 ];
 
 export const marketCount = () => MARKET_GROUPS.reduce((n, g) => n + (g.items?.length || 0), 0);
+
+// The asset class each curated group belongs to. The symbol search reuses these lists, so a new
+// group belongs here too (a group missing from the map is simply not offered in the search).
+export const GROUP_ASSET = {
+  indices: 'indices', bonds: 'indices',
+  us: 'stocks', europe: 'stocks', asia: 'stocks', India: 'stocks', etfs: 'stocks',
+  forex: 'forex', commodities: 'futures', futures: 'futures',
+  crypto: 'crypto', perps: 'crypto', coinbase: 'crypto',
+};
