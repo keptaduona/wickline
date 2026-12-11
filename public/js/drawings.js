@@ -24,6 +24,7 @@ export const TOOLS = {
   rect: { label: t('draw.tool.rect'), points: 2, color: '#9C27B0' },
   channel: { label: t('draw.tool.channel'), points: 3, color: '#4FA3F7' },
   text: { label: t('draw.tool.text'), points: 1, color: '#D9D5CD' },
+  priceNote: { label: t('draw.tool.priceNote'), points: 2, color: '#D9D5CD' },
   fib: { label: t('draw.tool.fib'), points: 2, color: '#8E8A82' },
   measure: { label: t('draw.tool.measure'), points: 2, color: '#4FA3F7' },
   long: { label: t('draw.tool.long'), points: 2, color: '#34B886' },
@@ -113,6 +114,16 @@ function extend(x1, y1, x2, y2, both) {
   const ex = [x2 + (x2 - x1) * k, y2 + (y2 - y1) * k];
   const sx = both ? [x1 - (x2 - x1) * k, y1 - (y2 - y1) * k] : [x1, y1];
   return [sx[0], sx[1], ex[0], ex[1]];
+}
+
+/**
+ * The second Price Note point is the note-box anchor. Its horizontal alignment is
+ * editable (left/center/right), while the first point remains pinned to the price.
+ */
+function priceNoteRect(d, x, y, width, height) {
+  const pos = ['left', 'center', 'right'].includes(d.labelPos) ? d.labelPos : 'left';
+  const left = pos === 'center' ? x - width / 2 : pos === 'right' ? x - width : x;
+  return { left, right: left + width, top: y - height / 2, bottom: y + height / 2 };
 }
 
 const DRAG_PX = 3; // a press that moves less than this is a click (select), not a drag
@@ -880,6 +891,17 @@ export class DrawingLayer {
         return vy == null ? null : Math.abs(y - vy);
       }
       case 'vline': return x1 == null ? null : Math.abs(x - x1);
+      case 'priceNote': {
+        if (x1 == null || x2 == null || y2 == null) return null;
+        const price = String(this.formatPrice(d.p1.price));
+        const note = String(d.label || '');
+        const width = d._w || (Math.max(72, Math.max(price.length, note.length) * 7) + 16);
+        const height = d._h || (note ? 36 : 24);
+        const box = priceNoteRect(d, x2, y2, width, height);
+        if (x >= box.left - boxMargin && x <= box.right + boxMargin
+          && y >= box.top - boxMargin && y <= box.bottom + boxMargin) return 0;
+        return distToSegment(x, y, x1, y1, x2, y2);
+      }
       case 'text': return x1 != null && x >= x1 - 4 && x <= x1 + (d._w || 40) + 4 && y >= y1 - 16 && y <= y1 + 4 ? 0 : null;
       case 'arrowUp': case 'arrowDown': {
         if (x1 == null) return null;
@@ -1207,6 +1229,45 @@ export class DrawingLayer {
         break;
       }
       case 'vline': if (x1 != null) line(x1, 0, x1, size.height); break;
+      case 'priceNote': {
+        if (x1 == null || x2 == null || y2 == null) break;
+        const priceText = String(this.formatPrice(d.p1.price));
+        const noteText = String(d.label || '').trim();
+
+        ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+        const priceWidth = ctx.measureText(priceText).width;
+        ctx.font = '12px -apple-system, "Segoe UI", Roboto, sans-serif';
+        const noteWidth = noteText ? ctx.measureText(noteText).width : 0;
+        const width = Math.max(72, priceWidth, noteWidth) + 16;
+        const height = noteText ? 36 : 24;
+        d._w = width;
+        d._h = height;
+        const box = priceNoteRect(d, x2, y2, width, height);
+
+        // The connector terminates at the note's anchor; the box covers its endpoint.
+        line(x1, y1, x2, y2);
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.fillStyle = this.theme.label || this.theme.bg || '#2B2E33';
+        ctx.strokeStyle = d.color;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(box.left, box.top, width, height, 4);
+        else ctx.rect(box.left, box.top, width, height);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = this.theme.strong || this.theme.text || '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+        ctx.fillText(priceText, box.left + 8, noteText ? box.top + 11 : y2);
+        if (noteText) {
+          ctx.font = '12px -apple-system, "Segoe UI", Roboto, sans-serif';
+          ctx.fillText(noteText, box.left + 8, box.top + 26, Math.max(1, width - 16));
+        }
+        ctx.restore();
+        break;
+      }
       case 'text': {
         if (x1 == null) break;
         ctx.font = '600 14px -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -1221,8 +1282,8 @@ export class DrawingLayer {
       case 'arrowUp': case 'arrowDown': if (x1 != null) this._drawSymbol(ctx, d, x1, y1); break;
       default: break;
     }
-    if (['hline', 'hray', 'vline', 'text', 'arrowUp', 'arrowDown'].includes(d.type)) {
-      this._drawLineLabel(ctx, d, size);
+    if (['hline', 'hray', 'vline', 'text', 'priceNote', 'arrowUp', 'arrowDown'].includes(d.type)) {
+      if (d.type !== 'priceNote') this._drawLineLabel(ctx, d, size);
       if (active) for (const [, hx, hy] of this._handles(d)) this._handle(ctx, hx, hy, d.color);
       return;
     }

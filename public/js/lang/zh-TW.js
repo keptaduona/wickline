@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': '矩形',
   'draw.tool.channel': '平行通道',
   'draw.tool.text': '文字',
+  'draw.tool.priceNote': '價格註記',
   'draw.tool.fib': '費波那契回撤',
   'draw.tool.measure': '測量',
   'draw.tool.long': '多頭部位',

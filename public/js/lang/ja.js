@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': '長方形',
   'draw.tool.channel': '平行チャネル',
   'draw.tool.text': 'テキスト',
+  'draw.tool.priceNote': '価格メモ',
   'draw.tool.fib': 'フィボナッチ・リトレースメント',
   'draw.tool.measure': '計測',
   'draw.tool.long': 'ロングポジション',

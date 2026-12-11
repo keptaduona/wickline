@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': '矩形',
   'draw.tool.channel': '平行通道',
   'draw.tool.text': '文本',
+  'draw.tool.priceNote': '价格注释',
   'draw.tool.fib': '斐波那契回撤',
   'draw.tool.measure': '测量',
   'draw.tool.long': '多头仓位',

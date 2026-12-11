@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': '사각형',
   'draw.tool.channel': '평행 채널',
   'draw.tool.text': '텍스트',
+  'draw.tool.priceNote': '가격 메모',
   'draw.tool.fib': '피보나치 되돌림',
   'draw.tool.measure': '측정',
   'draw.tool.long': '롱 포지션',

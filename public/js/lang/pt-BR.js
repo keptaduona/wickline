@@ -533,6 +533,7 @@ export default {
   'draw.tool.rect': 'Retângulo',
   'draw.tool.channel': 'Canal paralelo',
   'draw.tool.text': 'Texto',
+  'draw.tool.priceNote': 'Nota de preço',
   'draw.tool.fib': 'Retração de Fibonacci',
   'draw.tool.measure': 'Medir',
   'draw.tool.long': 'Posição comprada',
