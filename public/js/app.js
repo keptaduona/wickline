@@ -5,6 +5,7 @@
 import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours } from './datafeed.js';
 import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
+import { ScaleMenu } from './scale-menu.js';
 import { INDICATORS, CATEGORIES, categoryLabel } from './indicators.js';
 import {
   ChartView, normalizeChartState, cloneChartState, closeSettings, settingsOpen, CHART_TYPES, templates,
@@ -233,6 +234,7 @@ function createView(state) {
     onCrosshair: syncCrosshair,
     onSymbol: (x, full) => chartChanged('symbol', x, full),
     onTimeframe: (x, tf) => chartChanged('interval', x, tf),
+    onScaleMenu: (x, px, py) => { setActive(x); scaleMenu.openAt(px, py); },
     onToolChange: (x, tool) => { if (x === activeView) setToolUI(tool); },
     onDrawingHistory: (x) => { if (x === activeView) syncDrawingHistory(); },
     onMaximize: (x) => setMaximized(maximized === x ? null : x),
@@ -511,7 +513,7 @@ const topbar = $('.topbar');
 const HEADER_STEPS = ['hdr-1', 'hdr-2', 'hdr-3', 'hdr-4', 'hdr-5', 'hdr-6'];
 // If icons alone still don't fit, these move into the "⋯" menu, right-most first. The symbol,
 // timeframes and chart type always stay on the bar.
-const OVERFLOW = ['wl-btn', 'shot-btn', 'pop-btn', 'theme-btn', 'appearance-btn', 'settings-btn', 'log-btn', 'ext-btn',
+const OVERFLOW = ['wl-btn', 'shot-btn', 'pop-btn', 'theme-btn', 'appearance-btn', 'settings-btn', 'ext-btn',
   'redo-btn', 'undo-btn',
   'layout-btn', 'alert-btn', 'tr-btn', 'rp-btn', 'st-btn', 'op-btn', 'nw-btn', 'hm-btn', 'sc-btn', 'ed-btn', 'ind-btn', 'compare-btn'];
 const moreBtn = $('#more-btn');
@@ -602,7 +604,19 @@ function syncHeader() {
   $('#night-btn').classList.toggle('on', extendedHours.on && overnightHours.on);
   $('#chart-type').value = v.state.chartType;
   queueMicrotask(fitHeader);
-  $('#log-btn').classList.toggle('on', v.state.logScale);
+  const mode = v.state.scaleMode || 'normal';
+  for (const b of $('#scale-seg').querySelectorAll('[data-scale]')) {
+    const on = b.dataset.scale === (mode === 'normal' ? 'auto' : mode);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  const l = v.state.lines || {};
+  $('#scale-opts').classList.toggle('on', !!(v.state.invertScale || v.state.lockScale || l.prevClose || l.dayHL || v.state.countdown === false));
+  for (const b of $('#range-row').querySelectorAll('[data-range]')) {
+    const on = b.dataset.range === v.range;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
   $('#rp-btn').classList.toggle('on', !!(v.replay || v.replayPick));
   $('#rp-btn').title = v.replay || v.replayPick ? t('app.hdr.rpExit') : t('app.hdr.rpTip');
   const src = SOURCES[v.source];
@@ -818,7 +832,30 @@ function toast(msg, ms = 2400) {
 }
 
 $('#chart-type').addEventListener('change', (e) => activeView?.setChartType(e.target.value));
-$('#log-btn').addEventListener('click', () => activeView?.setLogScale(!activeView.state.logScale));
+// Price scale (js/scale-menu.js): the footer's mode buttons and full menu, also on a right click
+// on the price axis (the view's onScaleMenu hook below opens it there).
+const scaleMenu = new ScaleMenu({
+  getState: () => activeView?.state || {},
+  onPick: (id) => activeView?.setScaleOption(id),
+  button: $('#scale-opts'),
+});
+$('#scale-seg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-scale]');
+  if (b) activeView?.setScaleOption(b.dataset.scale);
+});
+$('#scale-opts').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (scaleMenu.isOpen) { scaleMenu.close(); return; }
+  const r = $('#scale-opts').getBoundingClientRect();
+  scaleMenu.openAt(r.left, r.top);
+});
+// Quick ranges in the footer: one-shot zooms of the active chart (the button shows it's loading).
+$('#range-row').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-range]');
+  if (!b || !activeView) return;
+  b.classList.add('busy');
+  try { await activeView.showRange(b.dataset.range); } finally { b.classList.remove('busy'); }
+});
 $('#undo-btn').addEventListener('click', () => activeView?.undoDrawing());
 $('#redo-btn').addEventListener('click', () => activeView?.redoDrawing());
 $('#shot-btn').addEventListener('click', () => activeView?.screenshot());

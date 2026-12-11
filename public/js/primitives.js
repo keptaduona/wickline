@@ -135,6 +135,7 @@ export class Countdown {
     this.request = null;
     this.text = '';
     this.visible = false;
+    this.enabled = true; // the Scale menu's Labels option
     this.color = colors.up;
     this.timer = null;
     this._axis = [{
@@ -168,7 +169,7 @@ export class Countdown {
     const last = v.lastBar;
     const tf = v.tf;
     // Stock daily bars end at the session close, not midnight, so only count down where that holds.
-    const show = !!(last && v.feed && (!tf.daily || v.isCrypto));
+    const show = !!(this.enabled && last && v.feed && (!tf.daily || v.isCrypto));
     let remaining = -1;
     if (show) {
       let end = last.time + tf.sec;
