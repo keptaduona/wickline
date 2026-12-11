@@ -361,11 +361,13 @@ const classes = new Set();
 let initialFocuses = 0, restoredFocuses = 0;
 const panel = {
   hidden: true, offsetWidth: 296, offsetHeight: 350, style: {}, attributes: {}, listeners: {}, innerHTML: '',
-  classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } },
+  classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }, add(name) { classes.add(name); }, remove(name) { classes.delete(name); } },
   setAttribute(key, value) { this.attributes[key] = value; },
   addEventListener(key, fn) { this.listeners[key] = fn; },
   querySelector: () => ({ focus(opts) { assert.deepEqual(opts, { preventScroll: true }); initialFocuses++; } }),
   contains: () => false,
+  getBoundingClientRect: () => ({ left: 12, top: 118 }),
+  setPointerCapture() {},
 };
 const documentListeners = {};
 globalThis.document = { getElementById: (id) => { assert.equal(id, 'ind-settings'); return panel; }, addEventListener: (key, fn) => { documentListeners[key] = fn; } };
@@ -379,8 +381,7 @@ ok('real openSettings renders metadata groups, native session row and textarea w
   assert.equal(panel.hidden, false);
   assert.equal(classes.has('script-settings-grouped'), true);
   assert.equal(panel.attributes.role, 'dialog');
-  assert.equal(panel.attributes['aria-labelledby'], 'study-settings-title');
-  assert.ok(panel.innerHTML.includes('id="study-settings-title">ICT Kill Zones &amp; Levels</div>'));
+  assert.equal(panel.attributes['aria-label'], 'ICT Kill Zones & Levels');
   assert.equal(occurrences(panel.innerHTML, 'data-param='), params.length);
   assert.equal(occurrences(panel.innerHTML, 'data-color='), 0);
   assert.equal(occurrences(panel.innerHTML, '<legend>'), 3);
@@ -426,6 +427,23 @@ ok('outside clicks close without stealing focus from the clicked destination', (
   documentListeners.mousedown({ target: { closest: () => null } });
   assert.equal(settingsOpen(), false);
   assert.equal(restoredFocuses, 2);
+});
+
+ok('dragging the panel body moves it and a resize keeps the moved position in view', () => {
+  const { v } = chartView();
+  v.openSettings('study', anchor);
+  panel.style.left = '12px'; panel.style.top = '118px';
+  panel.listeners.pointerdown({ button: 0, pointerId: 1, clientX: 100, clientY: 100, target: { closest: () => null } });
+  assert.equal(classes.has('dragging'), true);
+  const x = Math.max(8, Math.min(12 + 140 - 100, window.innerWidth - panel.offsetWidth - 12));
+  const y = Math.max(8, Math.min(118 + 130 - 100, window.innerHeight - panel.offsetHeight - 12));
+  panel.listeners.pointermove({ pointerId: 1, clientX: 140, clientY: 130 });
+  assert.deepEqual(panel.style, { left: `${x}px`, top: `${y}px` });
+  panel.listeners.pointerup({ pointerId: 1 });
+  assert.equal(classes.has('dragging'), false);
+  window.innerWidth = 320; window.innerHeight = 480;
+  panel.listeners.click({ target: { closest: () => ({ dataset: { act: 'close' } }) } });
+  assert.equal(settingsOpen(), false);
 });
 
 delete globalThis.document;

@@ -850,7 +850,8 @@ body.popout .hide-popout { display: none; }
 .pop-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 /* Real script settings (script-settings.js). Only metadata-rich scripts opt into the wider panel. */
 #ind-settings { max-width: calc(100vw - 24px); max-height: min(80vh, calc(100dvh - 24px)); overflow-x: hidden; overscroll-behavior: contain; }
-#ind-settings .pop-title, #ind-settings .pop-field > span { min-width: 0; overflow-wrap: anywhere; }
+#ind-settings.dragging, #ind-settings.dragging * { cursor: grabbing; user-select: none; }
+#ind-settings .pop-field > span { min-width: 0; overflow-wrap: anywhere; }
 #ind-settings .pop-field input, #ind-settings .pop-field select, #ind-settings .pop-field textarea { min-width: 0; max-width: 100%; }
 #ind-settings .pop-field input[type="time"], #ind-settings .pop-field textarea {
   width: 110px; padding: 5px 8px; background: var(--bg); color: var(--text-strong);
@@ -868,7 +869,6 @@ body.popout .hide-popout { display: none; }
 #ind-settings [aria-invalid="true"] { border-color: var(--down); }
 .ss-sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 #ind-settings.script-settings-grouped { width: min(620px, calc(100vw - 24px)); padding: 16px; }
-.script-settings-grouped .pop-title { margin-bottom: 4px; font-size: 15px; }
 .script-settings-grouped .ss-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .script-settings-grouped .ss-group > legend {
   width: 100%; margin: 0 0 10px; padding: 16px 0 7px; border-bottom: 1px solid var(--border);

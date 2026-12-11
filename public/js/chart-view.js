@@ -297,7 +297,7 @@ export function scriptDef(res) {
 // Indicator settings popover (one shared element for all charts)
 // ---------------------------------------------------------------------------
 
-const settings = { el: null, view: null, id: null, anchor: null };
+const settings = { el: null, view: null, id: null, anchor: null, pos: null, drag: null };
 
 function initSettings() {
   if (settings.el) return;
@@ -311,11 +311,44 @@ function initSettings() {
     if (act === 'close') closeSettings(true);
     if (act === 'defaults') settings.view?.resetIndicator(settings.id);
   });
+  settings.el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('input, select, textarea, button')) return;
+    const panel = settings.el;
+    settings.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: parseFloat(panel.style.left) || 0, top: parseFloat(panel.style.top) || 0 };
+    settings.pos = { left: settings.drag.left, top: settings.drag.top };
+    panel.classList.add('dragging');
+    if (panel.setPointerCapture) panel.setPointerCapture(e.pointerId);
+  });
+  settings.el.addEventListener('pointermove', (e) => {
+    const drag = settings.drag;
+    if (!drag || drag.id !== e.pointerId) return;
+    const x = Math.max(8, Math.min(drag.left + e.clientX - drag.x, window.innerWidth - settings.el.offsetWidth - 12));
+    const y = Math.max(8, Math.min(drag.top + e.clientY - drag.y, window.innerHeight - settings.el.offsetHeight - 12));
+    settings.pos = { left: x, top: y };
+    settings.el.style.left = `${x}px`;
+    settings.el.style.top = `${y}px`;
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    settings.el.addEventListener(type, (e) => {
+      if (settings.drag?.id !== e.pointerId) return;
+      settings.drag = null;
+      settings.el.classList.remove('dragging');
+    });
+  }
   document.addEventListener('mousedown', (e) => {
     if (!settings.el.hidden && !settings.el.contains(e.target) && !e.target.closest('[data-act="settings"]')) closeSettings();
   });
   window.addEventListener('resize', () => {
-    if (!settings.el.hidden && settings.anchor) positionSettingsPanel(settings.el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+    if (settings.el.hidden) return;
+    if (settings.pos) {
+      const x = Math.max(8, Math.min(settings.pos.left, window.innerWidth - settings.el.offsetWidth - 12));
+      const y = Math.max(8, Math.min(settings.pos.top, window.innerHeight - settings.el.offsetHeight - 12));
+      settings.pos = { left: x, top: y };
+      settings.el.style.left = `${x}px`;
+      settings.el.style.top = `${y}px`;
+    } else if (settings.anchor) {
+      positionSettingsPanel(settings.el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+    }
   });
 }
 
@@ -325,6 +358,8 @@ export function closeSettings(restoreFocus = false) {
   settings.view = null;
   settings.id = null;
   settings.anchor = null;
+  settings.pos = null;
+  settings.drag = null;
 }
 
 export const settingsOpen = () => !!settings.el && !settings.el.hidden;
@@ -2822,10 +2857,9 @@ export class ChartView {
     const colorPlots = def.plots.filter((p) => p.editable !== false && !p.colorFn && !p.colorsArr);
     el.classList.toggle('script-settings-grouped', settingsLayout(def.params).grouped);
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-labelledby', 'study-settings-title');
+    el.setAttribute('aria-label', def.name);
     // The reusable renderer escapes script metadata and keeps the existing data-param edit path.
     el.innerHTML = `
-      <div class="pop-title" id="study-settings-title">${esc(def.name)}</div>
       ${renderSettingsInputs(def.params, inst.params, { optionLabel, normalizeColorInput })}
       ${colorPlots.map((p) => `
         <label class="pop-field"><span>${t('chart.plotColor', { title: esc(p.title) })}</span>
@@ -2840,6 +2874,8 @@ export class ChartView {
     settings.view = this;
     settings.id = id;
     settings.anchor = anchor;
+    settings.pos = null;
+    settings.drag = null;
     positionSettingsPanel(el, anchor, { width: window.innerWidth, height: window.innerHeight });
     el.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
   }
