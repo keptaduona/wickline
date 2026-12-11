@@ -866,36 +866,113 @@ body.popout .hide-popout { display: none; }
   outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent);
 }
 #ind-settings [aria-invalid="true"] { border-color: var(--down); }
+/* Custom select dropdowns (script-settings.js): button field + fixed menu with hint subtitles. */
+#ind-settings .ss-dropdown { position: relative; display: inline-block; min-width: 0; }
+#ind-settings .ss-select-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 150px; height: 30px; padding: 0 8px 0 10px;
+  background: var(--bg); color: var(--text-strong);
+  border: 1px solid var(--border); border-radius: var(--radius); font: inherit; cursor: pointer;
+}
+#ind-settings .ss-select-btn:hover { border-color: var(--muted); }
+#ind-settings .ss-dropdown.open .ss-select-btn { border-color: var(--accent); }
+#ind-settings .ss-select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ind-settings .ss-chev { flex: none; width: 12px; height: 12px; color: var(--muted); transition: transform .15s; }
+#ind-settings .ss-dropdown.open .ss-chev { transform: rotate(180deg); }
+.ss-select-menu {
+  position: fixed; z-index: 31; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--shadow);
+  max-height: min(320px, 60vh); overflow-y: auto;
+}
+.ss-select-menu[hidden] { display: none; }
+.ss-select-menu:not([hidden]) { animation: ssMenuIn .12s ease-out; }
+@keyframes ssMenuIn { from { opacity: 0; transform: translateY(-2px); } }
+.ss-select-option {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  width: 100%; padding: 7px 9px; border: 0; border-radius: 6px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.ss-select-option:hover, .ss-select-option:focus-visible { background: var(--panel-2); }
+.ss-select-option.on { background: var(--panel-2); color: var(--text-strong); }
+.ss-opt-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ss-opt-text small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.ss-check { flex: none; width: 12px; height: 12px; margin-top: 3px; visibility: hidden; color: var(--accent); }
+.ss-select-option.on .ss-check { visibility: visible; }
+/* Thin, quiet scrollbar for the settings panel; dropdown menus hide theirs and show an
+   edge shadow instead while they can still scroll (see .can-up/.can-down below). */
+#ind-settings { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+#ind-settings::-webkit-scrollbar { width: 6px; height: 6px; }
+#ind-settings::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+#ind-settings::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+#ind-settings::-webkit-scrollbar-track { background: transparent; }
+.ss-select-menu { scrollbar-width: none; }
+.ss-select-menu::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.ss-select-menu.can-up { box-shadow: var(--shadow), inset 0 16px 14px -12px rgba(0, 0, 0, .45); }
+.ss-select-menu.can-down { box-shadow: var(--shadow), inset 0 -16px 14px -12px rgba(0, 0, 0, .45); }
+.ss-select-menu.can-up.can-down { box-shadow: var(--shadow), inset 0 16px 14px -12px rgba(0, 0, 0, .45), inset 0 -16px 14px -12px rgba(0, 0, 0, .45); }
 .ss-sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-#ind-settings.script-settings-grouped { width: min(620px, calc(100vw - 24px)); padding: 16px; }
-.script-settings-grouped .pop-title { margin-bottom: 4px; font-size: 15px; }
-.script-settings-grouped .ss-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+#ind-settings.script-settings-grouped { width: min(440px, calc(100vw - 24px)); padding: 18px 18px 14px; border-radius: 14px; }
+.script-settings-grouped .pop-title { margin: 0 0 14px; font-size: 15px; font-weight: 700; }
+.script-settings-grouped .ss-group { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
 .script-settings-grouped .ss-group > legend {
-  width: 100%; margin: 0 0 10px; padding: 16px 0 7px; border-bottom: 1px solid var(--border);
-  color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; overflow-wrap: anywhere;
+  width: 100%; margin: 0 0 8px; padding: 0;
+  color: var(--text-strong); font-size: 14px; font-weight: 700; overflow-wrap: anywhere;
+}
+.script-settings-grouped .ss-group-body {
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--panel-2); border-radius: 12px; padding: 10px 14px;
 }
 .script-settings-grouped .ss-ungrouped { padding-top: 10px; }
-.script-settings-grouped .ss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; margin-bottom: 10px; }
+.script-settings-grouped .ss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; margin-bottom: 8px; }
+.script-settings-grouped .ss-group-body .ss-row { margin-bottom: 0; }
 .script-settings-grouped .ss-row > .ss-field { flex: 1 1 200px; min-width: 0; margin: 0; }
 .script-settings-grouped .ss-row > .ss-textarea { flex-basis: 100%; }
-/* Standalone enum values (time zones/history/extension modes) must not inherit the 110px numeric-field width. */
-#ind-settings.script-settings-grouped .ss-row:not(.ss-inline) select { width: 240px; max-width: 68%; }
-.script-settings-grouped .ss-inline { padding: 6px 8px; border-radius: var(--radius); background: var(--bg); }
+/* One shared control column (46% of the field) for selects and numeric inputs, values
+   right-aligned — every row ends at the same x. Colour swatches and switches keep their
+   small fixed sizes at that same edge. */
+#ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .ss-dropdown { flex: 0 0 46%; min-width: 0; }
+#ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .ss-select-btn { width: 100%; }
+#ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .pop-field input[type="number"],
+#ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .pop-field input[type="text"] { flex: 0 0 46%; width: auto; text-align: right; }
+/* Controls inside the cards share one height/radius and a border that reads against the card
+   (the generic field border matches the card colour, so numbers looked borderless). */
+#ind-settings.script-settings-grouped .ss-select-btn { height: 32px; border-radius: 8px; }
+#ind-settings.script-settings-grouped .pop-field input[type="number"],
+#ind-settings.script-settings-grouped .pop-field input[type="text"] { height: 32px; border-color: var(--border); border-radius: 8px; }
+#ind-settings.script-settings-grouped .pop-field input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+#ind-settings.script-settings-grouped .pop-field input[type="number"]::-webkit-outer-spin-button,
+#ind-settings.script-settings-grouped .pop-field input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.script-settings-grouped .ss-inline { padding: 4px 10px; border-radius: 8px; background: var(--bg); }
 .script-settings-grouped .ss-inline > .ss-field { flex: 0 1 auto; gap: 6px; }
 .script-settings-grouped .ss-inline > .ss-bool { flex-direction: row-reverse; justify-content: flex-end; }
 .script-settings-grouped .ss-inline > .ss-bool:first-child { flex: 1 1 80px; }
 .script-settings-grouped .ss-inline > .ss-text, .script-settings-grouped .ss-inline > .ss-number,
 .script-settings-grouped .ss-inline > .ss-select { flex: 1 1 120px; }
 .script-settings-grouped .ss-inline > .ss-textarea { flex: 1 1 100%; }
-#ind-settings.script-settings-grouped input[type="color"] { flex: none; width: 36px; height: 30px; border-color: var(--border); }
-#ind-settings.script-settings-grouped input[type="checkbox"] { flex: none; width: 17px; height: 17px; margin: 0; }
-#ind-settings.script-settings-grouped .pop-actions { position: sticky; bottom: -16px; margin-top: 14px; padding: 10px 0 2px; background: var(--panel); border-top: 1px solid var(--border); }
+#ind-settings.script-settings-grouped input[type="color"] { flex: none; width: 40px; height: 32px; padding: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+#ind-settings.script-settings-grouped input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+#ind-settings.script-settings-grouped input[type="color"]::-webkit-color-swatch { border-radius: 5px; }
+/* Switch toggles in grouped panels (instead of a plain checkbox): pill track, sliding knob. */
+#ind-settings.script-settings-grouped input[type="checkbox"] {
+  appearance: none; flex: none; width: 36px; height: 20px; margin: 0; padding: 0;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--bg);
+  position: relative; cursor: pointer; transition: background .15s, border-color .15s;
+}
+#ind-settings.script-settings-grouped input[type="checkbox"]::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s;
+}
+#ind-settings.script-settings-grouped input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+#ind-settings.script-settings-grouped input[type="checkbox"]:checked::after { transform: translateX(16px); background: #fff; }
+#ind-settings.script-settings-grouped .pop-actions { position: sticky; bottom: -14px; margin-top: 12px; padding: 10px 0 2px; background: var(--panel); border-top: 1px solid var(--border); }
 @media (max-width: 420px) {
   #ind-settings.script-settings-grouped { padding: 12px; }
   .script-settings-grouped .ss-inline > .ss-bool:first-child { flex-basis: calc(100% - 56px); }
   .script-settings-grouped .ss-inline > .ss-time { flex: 1 1 104px; }
   .script-settings-grouped .ss-row:not(.ss-inline) > .ss-select { flex-direction: column; align-items: stretch; gap: 6px; }
-  #ind-settings.script-settings-grouped .ss-row:not(.ss-inline) select { width: 100%; max-width: 100%; }
+  #ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .ss-dropdown { flex: 0 0 auto; }
+  #ind-settings.script-settings-grouped .ss-row:not(.ss-inline) .ss-select-btn { width: 100%; max-width: 100%; }
   #ind-settings.script-settings-grouped .ss-time input { width: 100%; }
   #ind-settings.script-settings-grouped .pop-actions { bottom: -12px; }
 }

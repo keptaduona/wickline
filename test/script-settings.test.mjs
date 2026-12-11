@@ -1,7 +1,7 @@
 // Real declared settings: grouping/HTML, native values, keyboard behavior, and chart save/reset path.
 // Run directly: node test/script-settings.test.mjs (no DOM, package installation or chart required).
 import assert from 'node:assert/strict';
-import { positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout } from '../public/js/script-settings.js';
+import { positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout, visibleParams } from '../public/js/script-settings.js';
 import { normalizeColorInput } from '../public/js/script-sanitize.js';
 
 let count = 0;
@@ -80,7 +80,29 @@ ok('all metadata, saved values and option labels are escaped, including textarea
 
 ok('built-in option translations retain the original saved option values', () => {
   const html = renderSettingsInputs([{ key: 'source', label: 'Source', type: 'select', def: 'close', options: ['open', 'close'] }], {}, { optionLabel: (_p, value) => ({ open: 'Open translated', close: 'Close translated' })[value] });
-  assert.ok(html.includes('<option value="close" selected>Close translated</option>'));
+  // The custom dropdown carries the saved value in its hidden input and the translated label
+  // on the button and on the selected option (which wears the check mark class).
+  assert.ok(html.includes('<input type="hidden" data-param="source" value="close">'));
+  assert.ok(html.includes('<span class="ss-select-value">Close translated</span>'));
+  assert.ok(html.includes('data-value="close" aria-selected="true"'));
+  assert.ok(html.includes('>Close translated</span>'));
+});
+
+ok('conditional fields and hints ignore prototype-chain keys', () => {
+  const ps = [
+    { key: 'toString', label: 'Mode', type: 'select', def: 'x', options: ['x', 'y'] },
+    { key: 'dep', label: 'Dep', def: 1, when: { key: 'toString', value: 'x' } },
+  ];
+  assert.deepEqual(visibleParams(ps, {}).map((p) => p.key), ['toString', 'dep'], 'inherited toString must not hide the conditional field');
+  assert.deepEqual(visibleParams(ps, { toString: 'y' }).map((p) => p.key), ['toString']);
+  const html = renderSettingsInputs([{ key: 's', label: 'S', type: 'select', def: 'toString', options: ['toString', 'constructor'] }], {});
+  assert.ok(!html.includes('<small>'), 'inherited optionHints must not render as hints');
+});
+
+ok('select option hints render as descriptions under the option names', () => {
+  const html = renderSettingsInputs([{ key: 's', label: 'S', type: 'select', def: 'a', options: ['a', 'b'], optionHints: { a: 'First hint' } }], {});
+  assert.ok(html.includes('<small>First hint</small>'));
+  assert.equal(occurrences(html, '<small>'), 1, 'options without a hint get no subtitle');
 });
 
 ok('native swatches retain main hex normalization and fall back to the normalized declared default', () => {
@@ -170,7 +192,7 @@ ok('Escape closes; typing, textarea Enter and native picker keys do not reach ch
 ok('Tab and Shift+Tab wrap at the first/last enabled controls only', () => {
   let focused;
   const first = { focus() { focused = 'first'; } }, middle = {}, last = { focus() { focused = 'last'; } };
-  const panel = { querySelectorAll: () => [first, middle, last, { disabled: true }, { hidden: true }] };
+  const panel = { querySelectorAll: () => [first, middle, last, { disabled: true }, { hidden: true }, { type: 'hidden', focus() { focused = 'hidden-type'; } }, { closest: () => ({}), focus() { focused = 'in-hidden-menu'; } }] };
   const forward = keyEvent('Tab', last);
   settingsKeydown(forward, panel, () => {});
   assert.equal(focused, 'first');

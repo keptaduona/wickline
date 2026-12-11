@@ -21,7 +21,7 @@ import { BandFill, Countdown, TradeLines } from './primitives.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
 import { LIMITS, coerceParams, normalizeColorInput, safeColor, validInputKey } from './script-sanitize.js';
-import { positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout } from './script-settings.js';
+import { bindSettingsSelects, closeSettingsSelects, positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout, visibleParams } from './script-settings.js';
 import { ScriptDrawings } from './script-drawings.js';
 import { collectScriptNotices } from './script-notices.js';
 import { esc, formatNumber, formatVolume, uid, withAlpha, fixed, decimalComma, store } from './util.js';
@@ -320,6 +320,7 @@ function initSettings() {
 }
 
 export function closeSettings(restoreFocus = false) {
+  closeSettingsSelects();
   if (settings.el) settings.el.hidden = true;
   if (restoreFocus && settings.anchor?.isConnected) settings.anchor.focus();
   settings.view = null;
@@ -2813,18 +2814,11 @@ export class ChartView {
   }
 
   // --- indicator settings ----------------------------------------------------------
-  openSettings(id, anchor) {
-    initSettings();
-    const entry = this.live.get(id);
-    if (!entry?.def) return;
+  /** The settings panel's body (title, fields, actions); re-rendered when conditional fields flip. */
+  settingsBody(entry) {
     const { inst, def } = entry;
-    const el = settings.el;
     const colorPlots = def.plots.filter((p) => p.editable !== false && !p.colorFn && !p.colorsArr);
-    el.classList.toggle('script-settings-grouped', settingsLayout(def.params).grouped);
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-labelledby', 'study-settings-title');
-    // The reusable renderer escapes script metadata and keeps the existing data-param edit path.
-    el.innerHTML = `
+    return `
       <div class="pop-title" id="study-settings-title">${esc(def.name)}</div>
       ${renderSettingsInputs(def.params, inst.params, { optionLabel, normalizeColorInput })}
       ${colorPlots.map((p) => `
@@ -2836,12 +2830,27 @@ export class ChartView {
         <button class="btn-ghost" data-act="defaults">${t('chart.defaults')}</button>
         <button class="btn-primary" data-act="close">${t('common.done')}</button>
       </div>`;
+  }
+
+  openSettings(id, anchor) {
+    initSettings();
+    const entry = this.live.get(id);
+    if (!entry?.def) return;
+    const { inst, def } = entry;
+    const el = settings.el;
+    el.classList.toggle('script-settings-grouped', settingsLayout(def.params).grouped);
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-labelledby', 'study-settings-title');
+    // The reusable renderer escapes script metadata and keeps the existing data-param edit path.
+    closeSettingsSelects();
+    el.innerHTML = this.settingsBody(entry);
+    bindSettingsSelects(); // custom dropdowns (delegated; idempotent)
     el.hidden = false;
     settings.view = this;
     settings.id = id;
     settings.anchor = anchor;
     positionSettingsPanel(el, anchor, { width: window.innerWidth, height: window.innerHeight });
-    el.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
+    el.querySelector('input:not([type="hidden"]), select, textarea, button')?.focus({ preventScroll: true });
   }
 
   onSettingsInput(id, t) {
@@ -2854,10 +2863,31 @@ export class ChartView {
       t.setAttribute('aria-invalid', String(v === undefined));
       const current = Object.hasOwn(entry.inst.params, spec.key) ? entry.inst.params[spec.key] : undefined;
       if (v === undefined || v === (current ?? spec.def)) return;
+      // Conditional fields (`when`): note what is shown now, so an edit that flips visibility
+      // (e.g. Session → Custom) re-renders the panel, while typing in a shown field does not
+      // (the caret would be lost).
+      const shownBefore = entry.def.params.some((p) => p.when) ? visibleParams(entry.def.params, entry.inst.params).map((p) => p.key).join(',') : null;
       entry.inst.params[spec.key] = v;
       if (this.bars.length) this.computeAndSet(entry);
       const name = entry.row?.querySelector('.lg-name');
       if (name) name.textContent = this.entryLabel(entry);
+      if (shownBefore !== null && visibleParams(entry.def.params, entry.inst.params).map((p) => p.key).join(',') !== shownBefore) {
+        const el = settings.el, scrollTop = el.scrollTop;
+        closeSettingsSelects();
+        el.innerHTML = this.settingsBody(entry);
+        el.scrollTop = scrollTop;
+        if (settings.anchor) positionSettingsPanel(el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+        // Refocus the edited control (the swapped DOM dropped it): the dropdown button for
+        // selects, else the control carrying this data-param, restoring the caret for text.
+        const wrap = [...el.querySelectorAll('.ss-dropdown')].find((w) => w.dataset.select === spec.key);
+        const ctl = wrap?.querySelector('.ss-select-btn') ?? [...el.querySelectorAll('[data-param]')].find((n) => n.dataset.param === spec.key);
+        if (ctl) {
+          ctl.focus({ preventScroll: true });
+          if ((spec.type === 'text' || spec.type === 'textarea') && typeof ctl.value === 'string') {
+            try { ctl.setSelectionRange(ctl.value.length, ctl.value.length); } catch { /* no caret API */ }
+          }
+        }
+      }
     } else if (t.dataset.color) {
       const plot = entry.def.plots.find((p) => p.key === t.dataset.color && p.editable !== false && !p.colorFn && !p.colorsArr);
       const color = normalizeColorInput(t.value);
