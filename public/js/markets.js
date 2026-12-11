@@ -3,6 +3,7 @@
 // Group titles and filter labels are in the UI language; ids, universes and names are not.
 
 import { t } from './i18n.js';
+import { VCI_INDICES } from './vci.js';
 
 const y = (rows) => rows.map(([s, name]) => ({ full: `YAHOO:${s}`, name }));
 const bn = (src, rows) => rows.map(([s, name]) => ({ full: `${src}:${s}`, name }));
@@ -18,6 +19,7 @@ export const MARKET_GROUPS = [
   { id: 'all:bybitf', title: t('mk.g.allBybitf'), universe: 'bybitf', filterLabel: t('mk.f.allQuoteCoins') },
   { id: 'all:okx', title: t('mk.g.allOkx'), universe: 'okx', filterLabel: t('mk.f.allQuoteCoins') },
   { id: 'all:okxf', title: t('mk.g.allOkxf'), universe: 'okxf', filterLabel: t('mk.f.allQuoteCoins') },
+  { id: 'all:vietnam', title: t('mk.g.allVietnam'), universe: 'vietnam' },
   {
     id: 'indices', title: t('mk.g.indices'),
     items: y([
@@ -30,6 +32,10 @@ export const MARKET_GROUPS = [
       ['^AXJO', 'S&P/ASX 200 (Australia)'], ['^STI', 'Straits Times (Singapore)'], ['^GSPTSE', 'S&P/TSX (Canada)'],
       ['^BVSP', 'Bovespa (Brazil)'], ['^MXX', 'IPC (Mexico)'],
     ]),
+  },
+  {
+    id: 'vn-indices', title: t('mk.g.vnIndices'),
+    items: VCI_INDICES.map(([ticker, name]) => ({ full: `VCI:${ticker}`, name })),
   },
   {
     id: 'us', title: t('mk.g.us'),

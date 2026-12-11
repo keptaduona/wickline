@@ -1,6 +1,7 @@
 import { searchCrypto, searchYahoo, warmSymbolLists, parseSymbol } from './datafeed.js';
 import { isServerMode } from './env.js';
 import { CRYPTOCAP_IDS, cryptocapRow, searchCryptocap } from './cryptocap.js';
+import { searchVci } from './vci.js';
 import { $, esc } from './util.js';
 import { t, lang } from './i18n.js';
 import { mergeResults, parseSymbolList, pickMatch } from './symbol-list.js';
@@ -72,6 +73,7 @@ function sourceOf(r) {
   if (src === 'BYBIT' || src === 'BYBITF') return { key: 'bybit', label: src === 'BYBIT' ? 'Bybit' : 'Bybit Futures' };
   if (src === 'OKX' || src === 'OKXF') return { key: 'okx', label: src === 'OKX' ? 'OKX' : 'OKX Futures' };
   if (src === 'CRYPTOCAP') return { key: 'cmc', label: 'CoinMarketCap' };
+  if (src === 'VCI') return { key: 'vci', label: 'Vietcap' };
   return isServerMode() ? { key: 'yahoo', label: 'Yahoo' } : { key: 'twelvedata', label: 'Twelve Data' };
 }
 
@@ -95,6 +97,7 @@ export class SymbolSearch {
     this.mode = 'open';
     this.crypto = [];
     this.yahoo = [];
+    this.vci = [];
     this.rows = [];
     this.active = 0;
     this.seq = 0;
@@ -144,6 +147,7 @@ export class SymbolSearch {
     // Drop results for the previous text right away, so Enter never picks a stale row.
     this.crypto = [];
     this.yahoo = [];
+    this.vci = [];
     // A list of symbols ("AAPL, MSFT"): Enter adds them all, so there is nothing to search for.
     this.listTokens = this.mode === 'add' && this.onAddMany ? parseSymbolList(this.input.value) : null;
     if (this.listTokens) { this.renderList(); return; }
@@ -156,9 +160,9 @@ export class SymbolSearch {
       .then((rows) => { if (seq === this.seq) { this.crypto = rows; this.render(q); } })
       .catch(() => { if (seq === this.seq) { this.crypto = []; this.render(q); } });
     this.yahooTimer = setTimeout(() => {
-      searchYahoo(sq)
-        .then((rows) => { if (seq === this.seq) { this.yahoo = rows; this.render(q); } })
-        .catch(() => { if (seq === this.seq) { this.yahoo = []; this.render(q); } });
+      Promise.all([searchYahoo(sq), searchVci(sq)])
+        .then(([yahoo, vci]) => { if (seq === this.seq) { this.yahoo = yahoo; this.vci = vci; this.render(q); } })
+        .catch(() => { if (seq === this.seq) { this.yahoo = []; this.vci = []; this.render(q); } });
     }, 220);
   }
 
@@ -186,7 +190,7 @@ export class SymbolSearch {
     const sq = this.searchText(q);
     // Empty: the popular symbols, then crypto market cap and dominance in a section of their own.
     const rows = !q ? [...POPULAR, ...CRYPTOCAP_IDS.map(cryptocapRow)]
-      : sq ? mergeResults([this.yahoo, this.crypto, searchCryptocap(sq)], sq) : [];
+      : sq ? mergeResults([this.yahoo, this.crypto, this.vci, searchCryptocap(sq)], sq) : [];
     // A formula (GC=F/SI=F, issue #69): "Chart formula" first, or after the results when the text is
     // more likely a ticker with a dash (BTC-USD). Text that doesn't read as one says why, first.
     const formula = q ? detectFormula(q) : null;
