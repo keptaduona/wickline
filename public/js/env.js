@@ -76,3 +76,6 @@ export const appVersion = () => (settings.apiBase.trim() ? null : version);
  * page came from: its history endpoints answer nothing else.
  */
 export const hasHistory = () => mode === 'server' && features.includes('history') && !settings.apiBase.trim();
+
+/** Whether this page's own server exposes the local MCP bridge (lib/mcp.mjs). */
+export const hasMcp = () => mode === 'server' && features.includes('mcp') && !settings.apiBase.trim();

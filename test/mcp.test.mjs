@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { applyMarketLimit, discoverServer, isAllowedOrigin, isLoopbackAddress, isLoopbackHost, MCP_PROTOCOL_VERSION, TOOLS } from '../lib/mcp.mjs';
-import { handleUiRpc } from '../public/js/mcp-bridge.js';
+import { createMcpBridge, handleUiRpc } from '../public/js/mcp-bridge.js';
 import { startServer } from '../server.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -193,6 +193,14 @@ test('applyMarketLimit truncates query_market lists with per-action defaults and
 
   const tool = TOOLS.find((t) => t.name === 'query_market');
   assert.equal(tool.inputSchema.properties.limit.type, 'integer');
+});
+
+test('bridge controller stays inert without a local MCP server or EventSource', () => {
+  const bridge = createMcpBridge({ popout: false, getViews: () => [], getActiveView: () => null });
+  assert.match(bridge.clientId, /^main-/);
+  assert.equal(bridge.setEnabled(false), false);
+  assert.equal(bridge.setEnabled(true), false);
+  bridge.close();
 });
 
 test('handleUiRpc returns compact read-only snapshots for all UI tools', () => {
