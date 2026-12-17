@@ -409,7 +409,7 @@ export default {
   'hist.set.removed': 'キーを削除しました。',
   'td.needsKey': 'このサイトで株式、ETF、FX、指数を見るには無料のTwelve Dataキーが必要です（暗号資産はキー不要）。',
   'vci.needsServer': 'ベトナムデータ（VCI）には Wickline サーバーが必要です。',
-  'vci.blocked': 'Vietcap はお住まいの地域からのチャートデータをブロックしています。ベトナムのチャートを読み込むには、設定でネットワークプロキシを設定してください。',
+  'vci.blocked': 'Vietcap はこの接続を拒否しました。ベトナムのチャートを読み込むには、設定でネットワークプロキシを設定してください。',
   'td.unavailable': '{ticker}はTwelve Dataでは取得できません。先物と一部の指数にはオプションのサーバーが必要です。',
   'theme.title': 'テーマと色',
   'theme.editing': '{preset}の{mode}テーマを編集中',

@@ -409,7 +409,7 @@ export default {
   'hist.set.removed': '密钥已移除。',
   'td.needsKey': '在本网站查看股票、ETF、外汇和指数需要免费的 Twelve Data 密钥（加密货币无需密钥）。',
   'vci.needsServer': '越南数据（VCI）需要 Wickline 服务器。',
-  'vci.blocked': 'Vietcap 屏蔽了你所在地区的图表数据。请在设置中配置网络代理以加载越南图表。',
+  'vci.blocked': 'Vietcap 拒绝了此连接。请在设置中配置网络代理，使其出口被 Vietcap 接受后即可加载越南图表。',
   'td.unavailable': 'Twelve Data 不提供 {ticker}。期货和部分指数需要可选的服务器。',
   'theme.title': '主题和颜色',
   'theme.editing': '正在编辑{preset}的{mode}主题',
