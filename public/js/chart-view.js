@@ -41,8 +41,7 @@ const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
 const SCRIPT_MIN_MS = 250;   // user scripts re-run at most ~4 times per second per chart
 const COMPARE_COLORS = ['#FF9800', '#E040FB', '#00BCD4', '#FFEB3B', '#4CAF50', '#F06292'];
-// Price-scale guide lines: muted for the previous close, the candle colors for the day's range,
-// amber for the 52-week extremes.
+// Price-scale guide lines: muted for the previous close, the candle colors for the day's range.
 const SCALE_LINE_COLORS = {
   prevClose: '#8B8E98', dayHigh: '#26A69A', dayLow: '#EF5350',
 };
@@ -1114,23 +1113,57 @@ export class ChartView {
     return Number.isFinite(min) ? min * 0.98 : 0;
   }
 
+  /**
+   * The price-scale mode to apply: the menu's choice, or the compare default.
+   * A chart with compare symbols is always percent (as before this menu):
+   * a saved layout's explicit log/percent picks are set aside while compares
+   * are present, and only `indexed` keeps overriding.
+   */
+  scaleModeApplied() {
+    const s = this.state;
+    if (this.compareEntries?.size && s.scaleMode !== 'indexed') return 'percent';
+    return s.scaleMode || 'normal';
+  }
+
+  /**
+   * Applies the scale mode and inversion to the main series only. Autoscale
+   * is NOT touched here: renderAll() runs this after every load, and forcing
+   * auto-scale back on would undo a user's dragged price axis while older
+   * bars are still loading. Autoscale changes happen only in toggleScaleLock().
+   */
   applyScaleMode() {
     const ps = this.main?.priceScale?.();
     if (!ps) return;
-    const s = this.state;
-    // Compare charts default to percent, but an explicit scale choice wins.
-    const mode = s.scaleMode === 'log' ? LWC.PriceScaleMode.Logarithmic
-      : s.scaleMode === 'percent' || (s.scaleMode === 'normal' && this.compareEntries.size) ? LWC.PriceScaleMode.Percentage
-        : s.scaleMode === 'indexed' ? LWC.PriceScaleMode.IndexedTo100
-          : LWC.PriceScaleMode.Normal;
-    ps.applyOptions({ mode, invertScale: !!s.invertScale });
-    if (s.lockScale) {
-      // Locked: keep the price range as it is, so zooming time no longer rescales price.
-      const range = ps.getVisibleRange();
-      ps.setAutoScale(false);
-      if (range) ps.setVisibleRange(range);
+    const mode = { normal: LWC.PriceScaleMode.Normal, log: LWC.PriceScaleMode.Logarithmic, percent: LWC.PriceScaleMode.Percentage, indexed: LWC.PriceScaleMode.IndexedTo100 }[this.scaleModeApplied()] ?? LWC.PriceScaleMode.Normal;
+    ps.applyOptions({ mode, invertScale: !!this.state.invertScale });
+  }
+
+  /**
+   * (Re)applies the lock captured when Lock was turned on (freeze-on-lock):
+   * stops auto-scaling and restores that exact price range, so data loads,
+   * symbol changes and time zooming cannot inherit a stale range — the
+   * capture happens here, at toggle time, never right after setData.
+   */
+  applyScaleLock() {
+    const ps = this.main?.priceScale?.();
+    if (!ps || !this.state.lockScale) return;
+    const range = this.lockRange;
+    ps.setAutoScale(false);
+    if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) ps.setVisibleRange(range);
+  }
+
+  /** Lock/Fit from the Scale menu. Lock freezes the range visible right now. */
+  toggleScaleLock(lock) {
+    const ps = this.chart?.priceScale?.('right');
+    this.state.lockScale = !!lock;
+    if (lock) {
+      // Capture BEFORE turning auto-scale off, from the bars now on screen.
+      this.lockRange = ps?.getVisibleRange() ?? null;
+      this.applyScaleLock();
     } else {
-      ps.setAutoScale(true);
+      this.lockRange = null;
+      // One call drives the main series' scale (the right scale it lives on).
+      this.main?.priceScale?.()?.setAutoScale(true);
     }
   }
 
@@ -1631,8 +1664,8 @@ export class ChartView {
     const s = this.state;
     if (['auto', 'normal', 'log', 'percent', 'indexed'].includes(key)) s.scaleMode = key === 'auto' ? 'normal' : key;
     else if (key === 'invert') s.invertScale = !s.invertScale;
-    else if (key === 'lock') s.lockScale = !s.lockScale;
-    else if (key === 'fit') { s.lockScale = false; this.chart.priceScale('right').setAutoScale(true); }
+    else if (key === 'lock') this.toggleScaleLock(!s.lockScale);
+    else if (key === 'fit') this.toggleScaleLock(false);
     else if (['prevClose', 'dayHL'].includes(key)) s.lines[key] = !s.lines[key];
     else if (key === 'countdown') s.countdown = !s.countdown;
     else return;
@@ -1655,7 +1688,7 @@ export class ChartView {
     }
     for (const l of want) {
       const opts = {
-        price: l.price, title: l.title, color: SCALE_LINE_COLORS[l.key], lineWidth: 1,
+        price: l.price, title: t(`app.scale.line.${l.key}`), color: SCALE_LINE_COLORS[l.key], lineWidth: 1,
         lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true,
       };
       const line = this.scaleLines.get(l.key);
@@ -1676,16 +1709,23 @@ export class ChartView {
     if (this.replay || !this.bars.length) return;
     const loading = this.setTimeframe(RANGE_TF[id] || id);
     if (loading) await loading;
-    const target = rangeStart(id, Math.floor(Date.now() / 1000));
+    if (!this.bars.length) return; // the load failed: keep the previous range state
+    // Count back from the last bar, not Date.now(): bar times are chart
+    // times (they carry the feed's timezone offset), and on a weekend the
+    // wall clock sits past the last bar, which would invert a 1D range.
+    // Everything downstream (loadOlder's `from`, setVisibleRange) takes
+    // chart time too, so the target stays in chart seconds throughout.
+    const end = this.bars[this.bars.length - 1].time;
+    const target = rangeStart(id, end);
     const gen = this.loadGen;
     if (target == null) {
       this.chart.timeScale().fitContent();
     } else {
-      for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars[0].time > target; k++) {
+      for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars.length && this.bars[0].time > target; k++) {
         if (!(await this.loadOlder({ from: target }))) break;
         if (gen !== this.loadGen) return; // the symbol or timeframe changed meanwhile
       }
-      if (gen !== this.loadGen) return;
+      if (gen !== this.loadGen || !this.bars.length) return;
       const last = this.bars[this.bars.length - 1].time;
       this.chart.timeScale().setVisibleRange({ from: Math.max(target, this.bars[0].time), to: last });
     }
@@ -2238,7 +2278,9 @@ export class ChartView {
     this.applyPaperMarkers();
     this.updateQuickTrade();
     this.updateToLatest();
-    this.applyScaleMode(); // resetView() may have turned auto-scaling back on
+    this.applyScaleMode();
+    // resetView() turns every scale back on auto; a frozen lock wins over it.
+    if (this.state.lockScale) this.applyScaleLock();
     this.updateScaleLines();
     this.applyCountdown();
   }

@@ -1,6 +1,7 @@
-// The guide lines a price scale can show (previous close, day high/low, 52-week high/low) as
+// The guide lines a price scale can show (previous close, day high/low) as
 // plain values, so what each line is and when it exists is unit-tested without the chart
-// (test/scale-lines.test.mjs). ChartView draws them as price lines on the main series.
+// (test/scale-lines.test.mjs). ChartView draws them as price lines on the main series
+// and translates the short titles there.
 
 const DAY = 86400;
 const dayOf = (t) => Math.floor(t / DAY);

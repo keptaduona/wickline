@@ -34,6 +34,21 @@ ok('an unknown range falls back to one day', () => {
   assert.equal(rangeStart('nope', now), now - DAY);
 });
 
+ok('counting back from the last bar never inverts on a weekend', () => {
+  // US stock (UTC-5): bar times are chart times, Friday's close stamped
+  // 16:00. On Sunday the wall clock is more than a day past that stamp, so
+  // rangeStart(Date.now()) would start AFTER the last bar. showRange anchors
+  // on the last bar's chart time instead, so the target stays before it.
+  const tz = -5 * 3600;
+  const fridayCloseUtc = Date.UTC(2026, 11, 11, 21, 0) / 1000;
+  const lastBarChartTime = fridayCloseUtc + tz; // Fri 16:00 in chart seconds
+  const sundayNow = Date.UTC(2026, 11, 13, 12, 0) / 1000;
+  assert.ok(sundayNow - DAY > lastBarChartTime, 'sanity: wall-clock anchoring really does overshoot');
+  const target = rangeStart('1D', lastBarChartTime);
+  assert.ok(target < lastBarChartTime, '1D start (chart time) precedes the last bar');
+  assert.equal(target, lastBarChartTime - DAY);
+});
+
 ok('each range is read on a timeframe that fits it', () => {
   assert.equal(RANGE_TF['1D'], '1m');
   assert.equal(RANGE_TF['7D'], '5m');

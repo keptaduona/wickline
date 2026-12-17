@@ -615,7 +615,9 @@ function syncHeader() {
   $('#night-btn').classList.toggle('on', extendedHours.on && overnightHours.on);
   $('#chart-type').value = v.state.chartType;
   queueMicrotask(fitHeader);
-  const mode = v.state.scaleMode || 'normal';
+  // Show the mode actually applied: with compare symbols the scale is percent
+  // regardless of the stored choice (see ChartView.scaleModeApplied).
+  const mode = v.scaleModeApplied ? v.scaleModeApplied() : (v.state.scaleMode || 'normal');
   for (const b of $('#scale-seg').querySelectorAll('[data-scale]')) {
     const on = b.dataset.scale === (mode === 'normal' ? 'auto' : mode);
     b.classList.toggle('on', on);
@@ -920,7 +922,12 @@ $('#chart-type').addEventListener('change', (e) => activeView?.setChartType(e.ta
 // Price scale (js/scale-menu.js): the footer's mode buttons and full menu, also on a right click
 // on the price axis (the view's onScaleMenu hook below opens it there).
 const scaleMenu = new ScaleMenu({
-  getState: () => activeView?.state || {},
+  // The menu checks the applied mode, so a compare chart shows Percent forced.
+  getState: () => {
+    const v = activeView;
+    if (!v) return {};
+    return { ...v.state, scaleMode: v.scaleModeApplied ? v.scaleModeApplied() : v.state.scaleMode };
+  },
   onPick: (id) => activeView?.setScaleOption(id),
   button: $('#scale-opts'),
 });

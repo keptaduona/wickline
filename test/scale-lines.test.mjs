@@ -19,7 +19,7 @@ const bars = [
 ];
 
 ok('no bars, no lines', () => {
-  assert.deepEqual(scaleLines([], { prevClose: true, dayHL: true, week52: true }), []);
+  assert.deepEqual(scaleLines([], { prevClose: true, dayHL: true }), []);
   assert.deepEqual(scaleLines(null), []);
 });
 
