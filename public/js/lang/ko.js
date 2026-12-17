@@ -409,7 +409,7 @@ export default {
   'hist.set.removed': '키를 삭제했습니다.',
   'td.needsKey': '이 사이트에서 주식, ETF, 외환, 지수를 보려면 무료 Twelve Data 키가 필요합니다 (암호화폐는 키 없이 작동).',
   'vci.needsServer': '베트남 데이터(VCI)는 Wickline 서버가 필요합니다.',
-  'vci.blocked': 'Vietcap이 현재 지역의 차트 데이터를 차단합니다. 베트남 차트를 불러오려면 설정에서 네트워크 프록시를 지정하세요.',
+  'vci.blocked': 'Vietcap이 이 연결을 거부했습니다. 베트남 차트를 불러오려면 설정에서 네트워크 프록시를 지정하세요.',
   'td.unavailable': 'Twelve Data에서 {ticker} 데이터를 제공하지 않습니다. 선물과 일부 지수는 선택형 서버가 필요합니다.',
   'theme.title': '테마 및 색상',
   'theme.editing': '{preset}의 {mode} 테마 편집 중',

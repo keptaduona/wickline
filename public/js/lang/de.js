@@ -409,7 +409,7 @@ export default {
   'hist.set.removed': 'Schlüssel entfernt.',
   'td.needsKey': 'Aktien, ETFs, Forex und Indizes brauchen auf dieser Seite einen kostenlosen Twelve-Data-Schlüssel (Krypto geht ohne).',
   'vci.needsServer': 'Vietnam-Daten (VCI) benötigen den Wickline-Server.',
-  'vci.blocked': 'Vietcap sperrt Chartdaten für deine Region. Stelle unter Einstellungen einen Netzwerk-Proxy ein, um Vietnam-Charts zu laden.',
+  'vci.blocked': 'Vietcap hat diese Verbindung abgelehnt. Stelle unter Einstellungen einen Netzwerk-Proxy ein, dessen Ausgang von Vietcap akzeptiert wird, um Vietnam-Charts zu laden.',
   'td.unavailable': '{ticker} ist bei Twelve Data nicht verfügbar. Futures und einige Indizes brauchen den optionalen Server.',
   'theme.title': 'Design und Farben',
   'theme.editing': 'Du bearbeitest das {mode} Design von {preset}',
