@@ -469,6 +469,12 @@
           <label><span data-i18n="hist.set.secret">Secret key</span><input id="set-alpaca-secret" class="field" type="password" autocomplete="off" spellcheck="false"></label>
           <p class="form-note set-alpaca-row"><span id="set-alpaca-status"></span><span class="spacer"></span><button type="button" id="set-alpaca-remove" class="btn-ghost" data-i18n="hist.set.remove" hidden>Remove key</button><button type="button" id="set-alpaca-save" class="btn-ghost" data-i18n="hist.set.connect">Connect</button></p>
         </div>
+        <!-- With the app's own server: the local read-only MCP server for AI agents (js/mcp-bridge.js). -->
+        <div id="set-mcp" class="set-mcp" hidden>
+          <div class="set-sec" data-i18n="app.mcp.title">Local MCP server</div>
+          <label class="set-check"><input type="checkbox" id="set-mcp-on"><span data-i18n="app.mcp.enable">Allow local AI agents to read open charts and market data (read-only, localhost only)</span></label>
+          <p class="form-note" data-i18n-html="app.mcp.note">Off by default. Connect stdio agents with <code>npm run mcp</code> or <code>node mcp.mjs</code>.</p>
+        </div>
         <!-- Only on a static website (no server): the desktop app and `npm start` need no key. -->
         <div id="set-static" class="set-static" hidden>
           <label><span data-i18n="app.set.tdKey">Twelve Data key</span><input id="set-td-key" class="field" autocomplete="off" spellcheck="false" placeholder="Paste your free API key" data-i18n-placeholder="app.set.tdKeyPh"></label>
