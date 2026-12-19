@@ -951,4 +951,95 @@ ok('the tools are registered', () => {
   assert.equal(TOOLS.arrowDown.points, 1);
 });
 
+ok('a freehand drawing records each point along the pointer path and ends on the second click', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  assert.ok(l.pending && l.pending.type === 'freehand', 'a pending freehand starts on the first click');
+  assert.deepEqual(l.pending.points, [{ time: 10000, price: 70 }]);
+  l.handleMove({ point: { x: 200, y: 400 } });
+  l.handleMove({ point: { x: 300, y: 350 } });
+  l.handleClick({ point: { x: 300, y: 350 } });
+  assert.equal(l.pending, null, 'the second click commits the drawing');
+  assert.equal(l.tool, 'cursor', 'the tool switches back to cursor');
+  const d = l.items.at(-1);
+  assert.equal(d.type, 'freehand');
+  assert.deepEqual(d.points.map((pt) => [pt.time, pt.price]), [[10000, 70], [20000, 60], [30000, 65]]);
+});
+
+ok('freehand ignores pointer moves smaller than the distance threshold', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 103, y: 303 } }); // ~4 px: under FREEHAND_PX
+  l.handleMove({ point: { x: 110, y: 300 } }); // 10 px from the last kept point
+  l.handleClick({ point: { x: 110, y: 300 } });
+  assert.equal(l.items.at(-1).points.length, 2);
+});
+
+ok('freehand is picked up on its line by hitTest', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 300, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 300 } });
+  const d = l.items.at(-1);
+  assert.equal(l.hitTest(200, 300), d.id, 'on the line');
+  assert.equal(l.hitTest(200, 310), null, '10 px off the line');
+});
+
+ok('dragging a freehand drawing moves every point', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 300, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 300 } });
+  const d = l.items.at(-1);
+  assert.ok(l.beginDrag(200, 300), 'grabs the freehand line');
+  l.dragMove(400, 500, false); // +20 bars, -20 price
+  l.endDrag();
+  assert.deepEqual(d.points.map((pt) => [pt.time, pt.price]), [[30000, 50], [50000, 50]]);
+});
+
+ok('dragging a freehand drawing does not race ahead (two drag steps stay consistent)', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 300, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 300 } });
+  const d = l.items.at(-1);
+  assert.ok(l.beginDrag(200, 300), 'grabs the freehand line');
+  // First step: cursor moves +20 bars, -20 price
+  l.dragMove(400, 500, false);
+  // Second step: cursor moves another +20 bars, -20 price (total +40 bars, -40 price from start)
+  l.dragMove(600, 700, false);
+  l.endDrag();
+  assert.deepEqual(d.points.map((pt) => [pt.time, pt.price]), [[50000, 30], [70000, 30]]);
+});
+
+ok('a freehand that never traced past the threshold is discarded, not saved', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 104, y: 304 } }); // under FREEHAND_PX: no second point recorded
+  l.handleClick({ point: { x: 104, y: 304 } });
+  assert.equal(l.pending, null);
+  assert.equal(l.items.length, 0, 'a single-point freehand is not saved');
+  assert.equal(l.tool, 'cursor', 'the tool switches back to cursor');
+});
+
+ok('grabbing a freehand near its first point moves the whole stroke, p1 stays in sync', () => {
+  const l = makeLayer();
+  l.setTool('freehand');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleMove({ point: { x: 300, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 300 } });
+  const d = l.items.at(-1);
+  assert.ok(l.beginDrag(104, 300), 'grabs within HANDLE_PX of the first point');
+  l.dragMove(300, 500, false); // +20 bars, -20 price
+  l.endDrag();
+  assert.deepEqual(d.points.map((pt) => [pt.time, pt.price]), [[30000, 50], [50000, 50]]);
+  assert.deepEqual(d.p1, d.points[0], 'p1 stays in sync with the polyline');
+});
+
 console.log(`drawings: ${n} checks passed`);

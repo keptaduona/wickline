@@ -538,6 +538,7 @@ export default {
   'draw.tool.long': 'ロングポジション',
   'draw.tool.short': 'ショートポジション',
   'draw.tool.avwap': 'アンカーVWAP',
+  'draw.tool.freehand': 'フリーハンド',
   'avwap.bands': '偏差バンド',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

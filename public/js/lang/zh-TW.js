@@ -538,6 +538,7 @@ export default {
   'draw.tool.long': '多頭部位',
   'draw.tool.short': '空頭部位',
   'draw.tool.avwap': '錨定 VWAP',
+  'draw.tool.freehand': '自由手繪',
   'avwap.bands': '偏差帶',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

@@ -538,6 +538,7 @@ export default {
   'draw.tool.long': 'Position long',
   'draw.tool.short': 'Position short',
   'draw.tool.avwap': 'VWAP ancré',
+  'draw.tool.freehand': 'Tracé à main levée',
   'avwap.bands': 'Bandes de déviation',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

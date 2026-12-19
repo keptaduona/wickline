@@ -29,6 +29,7 @@ export const TOOLS = {
   long: { label: t('draw.tool.long'), points: 2, color: '#34B886' },
   short: { label: t('draw.tool.short'), points: 2, color: '#EC5246' },
   avwap: { label: t('draw.tool.avwap'), points: 1, color: '#E040FB' },
+  freehand: { label: t('draw.tool.freehand'), color: '#EC5246' },
   vprofile: { label: t('draw.tool.vprofile'), points: 2, color: '#4FA3F7' },
   arrowUp: { label: t('draw.tool.arrowUp'), points: 1, color: '#34B886', symbol: true },
   arrowDown: { label: t('draw.tool.arrowDown'), points: 1, color: '#EC5246', symbol: true },
@@ -116,6 +117,7 @@ function extend(x1, y1, x2, y2, both) {
 }
 
 const DRAG_PX = 3; // a press that moves less than this is a click (select), not a drag
+const FREEHAND_PX = 6; // how far the pointer must move before a new freehand point is added
 const CHANGED_EVENT = 'wickline:drawings'; // same page: another chart saved this symbol's drawings (a pop-out gets `storage`)
 
 const store = {
@@ -331,6 +333,17 @@ export class DrawingLayer {
   /** `p` flattened to the anchor's price (a 0° line) when Shift is on and the tool is a line. */
   _flat(type, anchor, p, shift) {
     return shift && LINE_TOOLS.has(type) && anchor ? { time: p.time, price: anchor.price } : p;
+  }
+
+  /** Add a point to the freehand polyline being placed, only when the pointer moved far enough. */
+  _freehandAdd(p, x, y) {
+    const last = this.pending.points.at(-1);
+    const lx = this._x(last.time), ly = this._y(last.price);
+    if (lx == null || ly == null || Math.hypot(x - lx, y - ly) > FREEHAND_PX) {
+      this.pending.points.push({ ...p });
+      this.pending.p2 = { ...p };
+      this._request?.();
+    }
   }
 
   cancel() {
@@ -680,6 +693,24 @@ export class DrawingLayer {
     const shift = param.shift ?? this.shift;
     const p = { time: pt.time, price: pt.price };
     const spec = TOOLS[this.tool];
+    if (this.tool === 'freehand') {
+      if (!this.pending) {
+        this.pending = {
+          id: crypto.randomUUID(), type: 'freehand', p1: p, points: [p], color: spec.color, ...this._startStyle(),
+        };
+        this.onHistoryChange?.();
+        this._request?.();
+        return true;
+      }
+      const item = this.pending;
+      this.pending = null;
+      if (item.points.length < 2) { this._finishTool(); return true; }
+      this.items.push(item);
+      this._changed(true);
+      this._finishTool();
+      this.select(item.id);
+      return true;
+    }
     if (spec.points === 1) {
       const item = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle() };
       if (this.tool === 'text') item.text = t('draw.tool.text');
@@ -734,6 +765,7 @@ export class DrawingLayer {
     let end = p;
     if (this.pending) {
       if (this.pending.type === 'channel' && this.pending.step === 2) this.pending.p3 = p;
+      else if (this.pending.type === 'freehand') this._freehandAdd(p, param.point.x, param.point.y);
       else end = this.pending.p2 = this._flat(this.pending.type, this.pending.p1, p, shift);
     }
     this._setHint(pt.snapped && end.price === pt.price ? { time: end.time, price: end.price } : null);
@@ -747,6 +779,7 @@ export class DrawingLayer {
     switch (d.type) {
       case 'hline': pts.push(['p1', this.chart.timeScale().width() / 2, y1]); break;
       case 'hray': case 'text': case 'arrowUp': case 'arrowDown': pts.push(['p1', x1, y1]); break;
+      case 'freehand': break;
       case 'avwap': { // the handle sits on the line at its anchor bar
         const { values } = this._vwap(d);
         pts.push(['p1', x1, values.length ? this._y(values[0]) : y1]);
@@ -803,9 +836,19 @@ export class DrawingLayer {
     if (d.handle === 'body') {
       const dl = Math.round(pt.logical - d.start.logical);
       const dp = pt.price - d.start.price;
-      for (const k of POINT_KEYS) {
-        if (!orig[k]) continue;
-        item[k] = { time: this.timeFromLogical(this.logicalFromTime(orig[k].time) + dl), price: orig[k].price + dp };
+      if (item.type === 'freehand' && item.points) {
+        const shiftPt = (pt) => ({
+          time: this.timeFromLogical(this.logicalFromTime(pt.time) + dl),
+          price: pt.price + dp,
+        });
+        item.points = orig.points.map(shiftPt);
+        item.p1 = item.points[0];
+        item.p2 = item.points.at(-1);
+      } else {
+        for (const k of POINT_KEYS) {
+          if (!orig[k]) continue;
+          item[k] = { time: this.timeFromLogical(this.logicalFromTime(orig[k].time) + dl), price: orig[k].price + dp };
+        }
       }
     } else if (d.handle === 'p3' && (item.type === 'long' || item.type === 'short')) {
       item.p3 = { time: item.p1.time, price: pt.price };
@@ -919,6 +962,18 @@ export class DrawingLayer {
         let m = Infinity;
         for (const lv of g.levels) m = Math.min(m, Math.abs(y - lv.y));
         return m;
+      }
+      case 'freehand': {
+        const pts = d.points;
+        if (!pts || pts.length < 2) return null;
+        let best = Infinity;
+        for (let i = 1; i < pts.length; i++) {
+          const ax = this._x(pts[i - 1].time), ay = this._y(pts[i - 1].price);
+          const bx = this._x(pts[i].time), by = this._y(pts[i].price);
+          if (ax == null || ay == null || bx == null || by == null) continue;
+          best = Math.min(best, distToSegment(x, y, ax, ay, bx, by));
+        }
+        return best <= HIT_PX ? best : null;
       }
       default: return null;
     }
@@ -1203,6 +1258,20 @@ export class DrawingLayer {
         ctx.stroke();
         if (lx != null && d.labels !== false && hi === values.length - 1) {
           this._label(ctx, `${t('draw.avwapShort')} ${this.formatPrice(values[values.length - 1])}`, lx + 6, ly, d.color, 'left');
+        }
+        break;
+      }
+      case 'freehand': {
+        const pts = d.points;
+        if (pts.length) {
+          ctx.beginPath();
+          let started = false;
+          for (const pt of pts) {
+            const px = this._x(pt.time), py = this._y(pt.price);
+            if (px == null || py == null) continue;
+            if (started) ctx.lineTo(px, py); else { ctx.moveTo(px, py); started = true; }
+          }
+          ctx.stroke();
         }
         break;
       }
