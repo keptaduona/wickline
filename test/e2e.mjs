@@ -9,6 +9,8 @@ import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.mjs';
 import { setupProxy } from '../desktop/proxy.mjs';
+import { fetchUsList } from '../lib/market-lists.mjs';
+import { siteFetch } from '../lib/chromium-fetch.mjs';
 import { startHttpProxy, startSocks5Proxy } from './proxy-servers.mjs';
 import { LANGUAGES } from '../public/js/i18n.js';
 
@@ -605,6 +607,21 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 60; i++) { await wait(500); if (await run(`!!document.querySelector('.nw-row') && !!document.querySelector('.nw-table')`)) break; }
     const nw = await run(`({ rows: document.querySelectorAll('.nw-row').length, hot: document.querySelectorAll('.nw-row.hot').length,
       chips: document.querySelectorAll('.nw-list .nw-tk').length, days: document.querySelectorAll('.nw-cal .nw-day').length })`);
+    // Asked twice, the second time with the first answer's tags, like the server does every minute.
+    // With a browser's name, also like the server: Nasdaq refuses Electron's own.
+    const asBrowser = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' };
+    const feedUrl = 'https://www.nasdaq.com/feed/rssoutbound?category=Markets';
+    const feed = await (async () => {
+      const r1 = await siteFetch(feedUrl, { headers: asBrowser, signal: AbortSignal.timeout(8000) });
+      const items = ((await r1.text()).match(/<item>/g) || []).length;
+      const tags = { 'If-None-Match': r1.headers.get('etag'), 'If-Modified-Since': r1.headers.get('last-modified') };
+      const r2 = await siteFetch(feedUrl, { headers: { ...asBrowser, ...Object.fromEntries(Object.entries(tags).filter(([, v]) => v)) }, signal: AbortSignal.timeout(8000) });
+      return { items, first: r1.status, second: r2.status };
+    })().catch((e) => ({ error: e.message }));
+    check("Nasdaq's news feed answers inside the app, also when asked again", feed.items > 0 && [200, 304].includes(feed.second), JSON.stringify(feed));
+    const others = await Promise.all(['https://japantoday.com/category/business/feed', 'https://www.rba.gov.au/rss/rss-cb-media-releases.xml']
+      .map((u) => siteFetch(u, { headers: asBrowser, signal: AbortSignal.timeout(8000) }).then((r) => r.status, (e) => e.message)));
+    check('...and so do Japan Today and the Reserve Bank of Australia', others.every((x) => x === 200), others.join(', '));
     check('news shows ranked headlines, the hottest flagged', nw.rows > 20 && nw.hot > 0 && nw.hot <= 10, JSON.stringify(nw));
     check('headlines are tagged with tickers', nw.chips > 5, `${nw.chips} chips`);
     check('the economic calendar is grouped by day', nw.days > 0, `${nw.days} days`);
@@ -947,10 +964,13 @@ app.whenReady().then(async () => {
         charts.push(r.error ? `${sym}: ${r.error}` : null);
         await wait(2500); // let the live streams connect
       }
+      // Nasdaq's lists go through Electron's net.fetch (lib/chromium-fetch.mjs), so they need a check of their own.
+      const etfs = await fetchUsList('us-etfs').then((r) => r.length, (e) => e.message);
       const seen = [...new Set(proxy.seen.slice(before))];
       const has = (re) => seen.some((h) => re.test(h));
       check(`charts load through ${label}`, charts.every((c) => !c), charts.filter(Boolean).join(' | '));
       check(`...the server's Yahoo requests and stream use it`, has(/^query[12]\.finance\.yahoo\.com:443$/) && has(/^streamer\.finance\.yahoo\.com:443$/), seen.join(' '));
+      check('...and so does the list of US ETFs from Nasdaq', etfs > 1000 && has(/^api\.nasdaq\.com:443$/), `${etfs} ETFs`);
       check(`...and so do the window's exchange requests and streams`, has(/^(data-api\.binance\.vision|api\.binance\.com):443$/)
         && has(/^(data-stream\.binance\.vision:443|stream\.binance\.com:9443)$/) && has(/^api\.exchange\.coinbase\.com:443$/)
         && has(/^ws-feed\.exchange\.coinbase\.com:443$/), seen.join(' '));

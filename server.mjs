@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { fetchUsList } from './lib/market-lists.mjs';
+import { siteFetch } from './lib/chromium-fetch.mjs';
 import { cleanSpikes, fixFxDailyCloses, fixFxIntradayBars, isStaleHistory, spliceFreshTail } from './lib/clean-bars.mjs';
 import { technicals, buildRow, insights } from './lib/screener.mjs';
 import { parseFeed, buildNameIndex, buildStories, rankStories, CRYPTO } from './lib/news.mjs';
@@ -975,7 +976,7 @@ async function fetchFeed(feed) {
   if (hit?.etag) headers['If-None-Match'] = hit.etag;
   if (hit?.modified) headers['If-Modified-Since'] = hit.modified;
   try {
-    const r = await fetch(feed.url, { headers, signal: AbortSignal.timeout(8000) });
+    const r = await siteFetch(feed.url, { headers, signal: AbortSignal.timeout(8000) });
     if (r.status === 304 && hit) { hit.t = Date.now(); delete hit.error; return hit; }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const entry = { t: Date.now(), items: parseFeed(await r.text(), feed), etag: r.headers.get('etag'), modified: r.headers.get('last-modified') };
