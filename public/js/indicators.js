@@ -176,9 +176,9 @@ export function linreg(src, len, offset = 0) {
 }
 
 export function hma(src, len) {
-  const half = wma(src, Math.max(1, Math.round(len / 2)));
+  const half = wma(src, Math.max(1, Math.floor(len / 2)));
   const full = wma(src, len);
-  return wma(half.map((v, i) => 2 * v - full[i]), Math.max(1, Math.round(Math.sqrt(len))));
+  return wma(half.map((v, i) => 2 * v - full[i]), Math.max(1, Math.floor(Math.sqrt(len))));
 }
 
 export function dema(src, len) {
@@ -1288,8 +1288,8 @@ export const INDICATORS = {
     plots: [{ key: 'cmo', title: 'CMO', color: '#4FA3F7' }],
     calc: (bars, p) => {
       const ch = change(source(bars));
-      const su = sum(ch.map((v) => (v > 0 ? v : 0)), p.length), sd = sum(ch.map((v) => (v < 0 ? -v : 0)), p.length);
-      return { cmo: su.map((u, i) => (u + sd[i] ? (100 * (u - sd[i])) / (u + sd[i]) : 0)) };
+      const su = sum(ups(ch), p.length), sd = sum(downs(ch), p.length);
+      return { cmo: su.map((u, i) => (!isNum(u) ? NaN : u + sd[i] ? (100 * (u - sd[i])) / (u + sd[i]) : 0)) };
     },
   },
   fisher: {
