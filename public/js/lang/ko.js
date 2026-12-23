@@ -606,6 +606,7 @@ export default {
   'avwap.bandColor': '밴드 색상',
   'avwap.fill': '밴드 채우기',
   'draw.edit': '가격, 날짜, 라벨 편집 (또는 그림을 더블클릭)',
+  'draw.priceOnly': '{tool}: 가격 차트에서만 사용할 수 있습니다',
   'draw.duplicate': '복제 (Ctrl+D)',
   'draw.lock': '잠금: 선택과 편집은 되지만 드래그는 되지 않습니다',
   'draw.unlock': '잠금 해제',

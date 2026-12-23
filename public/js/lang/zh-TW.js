@@ -606,6 +606,7 @@ export default {
   'avwap.bandColor': '帶顏色',
   'avwap.fill': '填滿帶狀',
   'draw.edit': '編輯價格、日期和標籤（或雙擊圖形）',
+  'draw.priceOnly': '{tool}只能在價格圖表上使用',
   'draw.duplicate': '複製 (Ctrl+D)',
   'draw.lock': '鎖定：仍可選取和編輯，但無法拖曳',
   'draw.unlock': '解鎖',

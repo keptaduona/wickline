@@ -91,6 +91,9 @@ export function anchoredVwapDeviation(bars, from) {
 export const MAGNET_MODES = ['off', 'weak', 'strong'];
 const MAGNET_PX = 14;
 
+/** Tools that read the candles, so they work on the price pane only; the others also draw on an indicator's pane (#87). */
+export const PRICE_ONLY = new Set(['long', 'short', 'avwap', 'vprofile']);
+
 /** Two-point line tools: holding Shift while placing or dragging one makes it horizontal (0°). */
 const LINE_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel', 'fibchannel']);
 
@@ -150,6 +153,7 @@ const store = {
 };
 
 // Undo / redo (#22): each saved change is one step, kept per chart and symbol while the app is open.
+const NO_VIEWS = [];
 const HISTORY_MAX = 100;
 const COALESCE_MS = 1000; // edits to the same field of the same drawing this close together are one step
 /** The drawings as saved, without the `_` fields the renderer caches on them. */
@@ -167,11 +171,16 @@ const sizeStore = {
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const paneOf = (o) => o?.pane || null; // the indicator pane a drawing or a point is on; null is the price pane
+const NOWHERE = { series: null, format: String }; // the scale of a pane this chart doesn't show
 const POINT_KEYS = ['p1', 'p2', 'p3'];
 
 export class DrawingLayer {
-  constructor({ formatPrice, onToolChange, onSelect, onHistoryChange, onReveal, theme, styleFor }) {
+  constructor({ formatPrice, onToolChange, onSelect, onHistoryChange, onReveal, onPriceOnly, paneScale, theme, styleFor }) {
     this.formatPrice = formatPrice;
+    this.paneScale = paneScale; // pane name -> { series, format } of that indicator's pane, or null when it isn't on the chart
+    this.onPriceOnly = onPriceOnly; // a tool that only works on the price pane was used on another one
+    this._host = null; // the indicator pane's scale while _in() works on one
     this.onToolChange = onToolChange;
     this.onSelect = onSelect;
     this.onHistoryChange = onHistoryChange;
@@ -204,7 +213,7 @@ export class DrawingLayer {
     this._lastXY = null;         // last pointer position, to re-apply Shift without moving the mouse
     this._request = null;
     this._paneViews = [{ zOrder: () => 'top', renderer: () => ({ draw: (t) => this._draw(t) }) }];
-    this._axisViews = [];
+    this._axis = new Map(); // pane name (null: the price pane) -> its price tags
   }
 
   // --- ISeriesPrimitive -----------------------------------------------------
@@ -242,7 +251,8 @@ export class DrawingLayer {
   }
   updateAllViews() {}
   paneViews() { return this._paneViews; }
-  priceAxisViews() { return this._axisViews; }
+  priceAxisViews() { return this.axisViews(null); }
+  axisViews(pane) { return this._axis.get(pane) || NO_VIEWS; }
 
   // --- context ----------------------------------------------------------------
   setContext(symbolKey, tfSec) {
@@ -353,7 +363,7 @@ export class DrawingLayer {
 
   /** The bar's open, high, low or close nearest to the pointer, if the magnet is on and in range. */
   _magnetPrice(logical, y, price) {
-    if (this.magnet === 'off') return null;
+    if (this.magnet === 'off' || this._host) return null; // an indicator's pane has no candles
     const bar = this.bars[Math.round(logical)];
     if (!bar) return null;
     let best = null, bestD = Infinity;
@@ -432,8 +442,8 @@ export class DrawingLayer {
   }
 
   /** Erase only the topmost eligible manual drawing; use the same geometry and save path as Delete. */
-  eraseAt(x, y, seen) {
-    const id = this.hitTest(x, y, { topmost: true, boxMargin: HIT_PX, filter: (d) => !d.locked && !seen?.has(d.id) });
+  eraseAt(x, y, seen, pane = null) {
+    const id = this.hitTest(x, y, { pane, topmost: true, boxMargin: HIT_PX, filter: (d) => !d.locked && !seen?.has(d.id) });
     if (!this.remove(id, this._eraseMark)) return null;
     seen?.add(id);
     return id;
@@ -528,14 +538,20 @@ export class DrawingLayer {
       h.last = now;
       store.save(this.key, now);
     }
-    this._axisViews = this.shown.filter((d) => d.type === 'hline' || d.type === 'hray').map((d) => ({
-      coordinate: () => this.series?.priceToCoordinate(d.p1.price) ?? -1000,
-      text: () => this.formatPrice(d.p1.price),
-      textColor: () => '#FFFFFF',
-      backColor: () => d.color,
-      visible: () => true,
-      tickVisible: () => true,
-    }));
+    this._axis = new Map();
+    for (const d of this.shown) {
+      if (d.type !== 'hline' && d.type !== 'hray') continue;
+      const pane = paneOf(d);
+      if (!this._axis.has(pane)) this._axis.set(pane, []);
+      this._axis.get(pane).push({
+        coordinate: () => this._in(pane, () => this._y(d.p1.price)) ?? -1000,
+        text: () => this._in(pane, () => this._format(d.p1.price)),
+        textColor: () => '#FFFFFF',
+        backColor: () => d.color,
+        visible: () => true,
+        tickVisible: () => true,
+      });
+    }
     this.onHistoryChange?.();
     this._request?.();
   }
@@ -658,16 +674,25 @@ export class DrawingLayer {
     const xb = ts.logicalToCoordinate(a + 1);
     return xb == null ? xa : xa + (xb - xa) * f;
   }
-  _y(price) { return this.series.priceToCoordinate(price); }
+  _y(price) { return this._series?.priceToCoordinate(price) ?? null; }
+
+  /** Runs `fn` with prices and y on the scale of `pane` (null: the price pane). Nothing in it may be async. */
+  _in(pane, fn) {
+    const was = this._host;
+    this._host = pane ? this.paneScale?.(pane) ?? NOWHERE : null;
+    try { return fn(); } finally { this._host = was; }
+  }
+  get _series() { return this._host ? this._host.series : this.series; }
+  _format(price) { return this._host ? this._host.format(price) : this.formatPrice(price); }
 
   /**
-   * Chart position under (x, y) in the price pane, with time snapped to a bar. With `magnet`, the price
+   * Chart position under (x, y) in the current pane, with time snapped to a bar. With `magnet`, the price
    * also snaps to that bar's open/high/low/close when the magnet is on (`snapped` says whether it did).
    */
   _point(x, y, snap = true, magnet = false) {
-    if (!this.series || !this.chart) return null;
+    if (!this._series || !this.chart) return null;
     const logical = this.chart.timeScale().coordinateToLogical(x);
-    let price = this.series.coordinateToPrice(y);
+    let price = this._series.coordinateToPrice(y);
     if (logical == null || price == null) return null;
     const m = magnet ? this._magnetPrice(logical, y, price) : null;
     if (m != null) price = m;
@@ -685,7 +710,7 @@ export class DrawingLayer {
     if (this.tool !== 'cursor' || this.pending || this.drag || !this.bars.length || this.hitTest(x, y)) return false;
     // Selected handles keep the existing Shift-to-horizontal editing gesture.
     const selected = this.selected;
-    if (selected && !selected.locked && this._handles(selected).some(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX)) return false;
+    if (selected && !selected.locked && !paneOf(selected) && this._handles(selected).some(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX)) return false;
     const p = this._point(x, y);
     if (!p || !Number.isFinite(p.price) || !Number.isFinite(p.time)) return false;
     this.measurement = { type: 'measure', p1: { time: p.time, price: p.price }, p2: { time: p.time, price: p.price } };
@@ -725,7 +750,7 @@ export class DrawingLayer {
 
   /** [time, price] under (x, y), to a fraction of a bar and of a second. */
   _strokePoint(x, y) {
-    const l = this._logicalAt(x), price = this.series.coordinateToPrice(y);
+    const l = this._logicalAt(x), price = this._series?.coordinateToPrice(y);
     if (l == null || price == null) return null;
     const i = Math.floor(l), a = this.timeFromLogical(i), b = this.timeFromLogical(i + 1);
     const k = this.tfSec >= 3600 ? 1 : this.tfSec >= 60 ? 10 : 1000;
@@ -734,7 +759,7 @@ export class DrawingLayer {
 
   /** A stroke's points in pixels, without the ones that have no place on the chart. */
   _strokeXY(pts) {
-    return pts.map(([time, price]) => [this._x(time), this._y(price)]).filter(([x, y]) => x != null && y != null);
+    return (pts || []).map(([time, price]) => [this._x(time), this._y(price)]).filter(([x, y]) => x != null && y != null);
   }
 
   _setStroke(d, pts) {
@@ -743,11 +768,11 @@ export class DrawingLayer {
     d.p2 = { time: pts.at(-1)[0], price: pts.at(-1)[1] };
   }
 
-  beginStroke(x, y) {
-    if (this.tool !== 'pencil' || this.erasing || this.measuring || !this.series || !this.chart || !this.bars.length) return false;
-    const pt = this._strokePoint(x, y);
+  beginStroke(x, y, pane = null) {
+    if (this.tool !== 'pencil' || this.erasing || this.measuring || !this.chart || !this.bars.length) return false;
+    const pt = this._in(pane, () => this._strokePoint(x, y));
     if (!pt) return false;
-    this.pending = { id: crypto.randomUUID(), type: 'pencil', color: TOOLS.pencil.color, ...this._startStyle() };
+    this.pending = { id: crypto.randomUUID(), type: 'pencil', ...(pane ? { pane } : {}), color: TOOLS.pencil.color, ...this._startStyle() };
     this._setStroke(this.pending, [pt]);
     this._strokeAt = [x, y];
     this.onHistoryChange?.();
@@ -758,7 +783,7 @@ export class DrawingLayer {
   strokeTo(x, y) {
     const d = this.pending;
     if (d?.type !== 'pencil' || Math.hypot(x - this._strokeAt[0], y - this._strokeAt[1]) < PENCIL.step) return;
-    const pt = this._strokePoint(x, y);
+    const pt = this._in(paneOf(d), () => this._strokePoint(x, y));
     if (!pt) return;
     this._strokeAt = [x, y];
     this._setStroke(d, [...d.pts, pt]);
@@ -770,9 +795,11 @@ export class DrawingLayer {
     const d = this.pending;
     if (d?.type !== 'pencil') return false;
     this.pending = null;
-    const xy = smoothStroke(this._strokeXY(d.pts));
-    const pts = xy.length > 1 && strokeExtent(xy) >= PENCIL.minSize
-      ? thinStroke(xy).map((i) => this._strokePoint(xy[i][0], xy[i][1])).filter(Boolean) : [];
+    const pts = this._in(paneOf(d), () => {
+      const xy = smoothStroke(this._strokeXY(d.pts));
+      return xy.length > 1 && strokeExtent(xy) >= PENCIL.minSize
+        ? thinStroke(xy).map((i) => this._strokePoint(xy[i][0], xy[i][1])).filter(Boolean) : [];
+    });
     if (pts.length < 2) { this._changed(false); return false; }
     this._setStroke(d, pts);
     this.items.push(d);
@@ -790,24 +817,27 @@ export class DrawingLayer {
   }
 
   // --- creating drawings ----------------------------------------------------------
-  /** Returns true when the click was used by the drawing layer. */
+  /** Returns true when the click was used by the drawing layer. `param.point` is { x, y, pane } (no pane: the price pane). */
   handleClick(param) {
     if (this.erasing || this.measuring) return false;
+    const pane = paneOf(param.point);
     if (this.tool === 'cursor') {
       if (!param.point) return false;
-      const hit = this.hitTest(param.point.x, param.point.y);
+      const hit = this.hitTest(param.point.x, param.point.y, { pane });
       this.select(hit);
       return !!hit;
     }
     if (this.tool === 'pencil') return true; // its strokes are made by the press and the drag
     if (!param.point) return false;
-    const pt = this._point(param.point.x, param.point.y, true, true);
+    if (this.pending && paneOf(this.pending) !== pane) return false; // all points of a drawing are on one scale
+    if (pane && PRICE_ONLY.has(this.tool)) { this.onPriceOnly?.(this.tool); return false; }
+    const pt = this._in(pane, () => this._point(param.point.x, param.point.y, true, true));
     if (!pt) return false;
     const shift = param.shift ?? this.shift;
     const p = { time: pt.time, price: pt.price };
-    const spec = TOOLS[this.tool];
+    const spec = TOOLS[this.tool], on = pane ? { pane } : {};
     if (spec.points === 1) {
-      const item = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle() };
+      const item = { id: crypto.randomUUID(), type: this.tool, ...on, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle() };
       if (this.tool === 'text') item.text = t('draw.tool.text');
       if (spec.symbol) { item.text = ''; item.size ??= this.symbolSize; this.focusText = true; }
       this.items.push(item);
@@ -817,7 +847,7 @@ export class DrawingLayer {
       return true;
     }
     if (!this.pending) {
-      this.pending = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle(), step: 1 };
+      this.pending = { id: crypto.randomUUID(), type: this.tool, ...on, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle(), step: 1 };
       if (spec.points === 3) this.pending.p3 = { ...p };
       this.onHistoryChange?.();
       this._request?.();
@@ -850,10 +880,12 @@ export class DrawingLayer {
   handleMove(param) {
     if (this.erasing || this.measuring) return;
     if (!param.point) { this._setHint(null); return; }
-    this._lastXY = { x: param.point.x, y: param.point.y };
+    const pane = paneOf(param.point);
+    if (this.pending && paneOf(this.pending) !== pane) { this._setHint(null); return; } // it waits for its own pane
+    this._lastXY = { x: param.point.x, y: param.point.y, pane };
     if (this.drag) return; // dragMove owns the pointer while a drawing is being dragged
     if (this.tool === 'pencil' || (!this.pending && this.tool === 'cursor')) { this._setHint(null); return; }
-    const pt = this._point(param.point.x, param.point.y, true, true);
+    const pt = this._in(pane, () => this._point(param.point.x, param.point.y, true, true));
     if (!pt) return;
     const shift = param.sourceEvent ? !!param.sourceEvent.shiftKey : this.shift;
     const p = { time: pt.time, price: pt.price };
@@ -906,10 +938,14 @@ export class DrawingLayer {
   }
 
   /** Starts dragging when (x, y) is on the selected drawing's handle or on any drawing (a locked one is only selected). */
-  beginDrag(x, y) {
-    if (this.measuring || this.tool !== 'cursor' || !this.series) return false;
+  beginDrag(x, y, pane = null) {
+    return this._in(pane, () => this._beginDrag(x, y, pane));
+  }
+
+  _beginDrag(x, y, pane) {
+    if (this.measuring || this.tool !== 'cursor' || !this._series) return false;
     const sel = this.selected;
-    if (sel && !sel.locked) {
+    if (sel && !sel.locked && paneOf(sel) === pane) {
       const h = this._handles(sel).find(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX);
       if (h) {
         this.drag = { item: sel, handle: h[0], start: this._point(x, y, false), orig: clone(sel), x0: x, y0: y, moved: false };
@@ -917,7 +953,7 @@ export class DrawingLayer {
         return !!this.drag.start;
       }
     }
-    const id = this.hitTest(x, y);
+    const id = this.hitTest(x, y, { pane });
     if (!id) return false;
     this.select(id);
     const item = this.selected;
@@ -927,9 +963,13 @@ export class DrawingLayer {
     return !!this.drag.start;
   }
 
+  /** (x, y) in the dragged drawing's own pane; it may lie outside it. */
   dragMove(x, y, shift) {
+    if (this.drag) this._in(paneOf(this.drag.item), () => this._dragMove(x, y, shift));
+  }
+
+  _dragMove(x, y, shift) {
     const d = this.drag;
-    if (!d) return;
     this._lastXY = { x, y };
     if (shift != null) this.shift = shift;
     if (!d.moved && Math.hypot(x - d.x0, y - d.y0) < DRAG_PX) return; // still a click
@@ -969,11 +1009,16 @@ export class DrawingLayer {
     this.onSelect?.(this.selected);
   }
 
-  hitTest(x, y, { filter, topmost = false, boxMargin = 0 } = {}) {
-    if (!this.series || !this.chart) return null;
+  /** The drawing under (x, y) of `pane` (null: the price pane). */
+  hitTest(x, y, { pane = null, ...opts } = {}) {
+    return this._in(pane, () => this._hitTest(x, y, pane, opts));
+  }
+
+  _hitTest(x, y, pane, { filter, topmost = false, boxMargin = 0 }) {
+    if (!this._series || !this.chart) return null;
     let best = null, bestD = HIT_PX;
     for (const d of this.shown) {
-      if (filter && !filter(d)) continue;
+      if (paneOf(d) !== pane || (filter && !filter(d))) continue;
       const dist = this._distance(d, x, y, boxMargin);
       if (dist != null && dist <= (topmost ? HIT_PX : bestD)) { best = d.id; bestD = dist; }
     }
@@ -1026,7 +1071,7 @@ export class DrawingLayer {
       case 'vline': return x1 == null ? null : Math.abs(x - x1);
       case 'priceNote': {
         if (x1 == null || x2 == null || y2 == null) return null;
-        const price = String(this.formatPrice(d.p1.price));
+        const price = String(this._format(d.p1.price));
         const note = String(d.label || '');
         const width = d._w || (Math.max(72, Math.max(price.length, note.length) * 7) + 16);
         const height = d._h || (note ? 36 : 24);
@@ -1085,15 +1130,18 @@ export class DrawingLayer {
   }
 
   // --- rendering --------------------------------------------------------------
-  _draw(target) {
-    if (!this.series || !this.chart) return;
-    const list = this.pending ? [...this.shown, this.pending] : this.shown;
+  _draw(target, pane = null) { this._in(pane, () => this._drawPane(target, pane)); }
+
+  _drawPane(target, pane) {
+    if (!this._series || !this.chart) return;
+    const list = (this.pending ? [...this.shown, this.pending] : this.shown).filter((d) => paneOf(d) === pane);
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
       for (const d of list) {
         ctx.save();
         try { this._drawItem(ctx, d, mediaSize, d === this.pending || d.id === this.selectedId); } catch { /* skip */ }
         ctx.restore();
       }
+      if (pane) return; // the Shift measurement and the magnet's mark belong to the candles
       if (this.measurement) {
         ctx.save();
         this._drawItem(ctx, this.measurement, mediaSize, false);
@@ -1453,7 +1501,7 @@ export class DrawingLayer {
       case 'vline': if (x1 != null) line(x1, 0, x1, size.height); break;
       case 'priceNote': {
         if (x1 == null || x2 == null || y2 == null) break;
-        const priceText = String(this.formatPrice(d.p1.price));
+        const priceText = String(this._format(d.p1.price));
         const noteText = String(d.label || '').trim();
 
         ctx.font = '600 11px -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -1558,7 +1606,7 @@ export class DrawingLayer {
           ctx.strokeStyle = lv.color;
           ctx.lineWidth = 1;
           line(left, lv.y, right, lv.y);
-          const text = labelText(cfg, lv.value, this.formatPrice(lv.price));
+          const text = labelText(cfg, lv.value, this._format(lv.price));
           if (text) {
             ctx.fillStyle = lv.color;
             ctx.textBaseline = 'middle';
@@ -1590,7 +1638,7 @@ export class DrawingLayer {
         if (dx) { line(x2 - dx * 6, my - 4, x2, my); line(x2 - dx * 6, my + 4, x2, my); }
         if (dy) { line(mx - 4, y2 - dy * 6, mx, y2); line(mx + 4, y2 - dy * 6, mx, y2); }
         const stats = measurementStats(d.p1, d.p2, (time) => this.logicalFromTime(time));
-        const text = measurementText(stats, this.formatPrice);
+        const text = measurementText(stats, (v) => this._format(v));
         this._label(ctx, text, mx, up ? Math.min(y1, y2) - 26 : Math.max(y1, y2) + 26,
           up ? '#285BC4' : '#B73535', 'center', size);
         break;
@@ -1673,4 +1721,17 @@ export class DrawingLayer {
     ctx.strokeStyle = color;
     ctx.stroke();
   }
+}
+
+/** Draws the drawings of one indicator pane (#87): attached to that pane's first series, so they use its price scale. */
+export class PaneDrawings {
+  /** `pane()` is the pane's name (chart-view.js, paneKey). */
+  constructor(layer, pane) {
+    this.layer = layer;
+    this.pane = pane;
+    this._views = [{ zOrder: () => 'top', renderer: () => ({ draw: (target) => layer._draw(target, pane()) }) }];
+  }
+  updateAllViews() {}
+  paneViews() { return this._views; }
+  priceAxisViews() { return this.layer.axisViews(this.pane()); }
 }

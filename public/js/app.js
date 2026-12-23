@@ -260,6 +260,7 @@ function createView(state) {
     onTimeframe: (x, tf) => chartChanged('interval', x, tf),
     onScaleMenu: (x, px, py) => { setActive(x); scaleMenu.openAt(px, py); },
     onToolChange: (x, tool) => { if (x === activeView) setToolUI(tool); },
+    onPriceOnlyTool: (x, tool) => toast(t('draw.priceOnly', { tool: TOOLS[tool].label })),
     onDrawingsReveal: () => setDrawingsHidden(false),
     onDrawingHistory: (x) => { if (x === activeView) syncDrawingHistory(); },
     onMaximize: (x) => setMaximized(maximized === x ? null : x),

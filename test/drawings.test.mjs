@@ -1052,4 +1052,63 @@ ok('the pencil draws by dragging, stays active, and its stroke moves as one', ()
   assert.deepEqual(l.items[0].pts, before);
 });
 
+// An indicator pane 0-100 over 200 px: y = (100 - value) * 2.
+const RSI = { series: { coordinateToPrice: (y) => 100 - y / 2, priceToCoordinate: (v) => (100 - v) * 2 }, format: (v) => v.toFixed(2) };
+function paneLayer() {
+  const l = makeLayer();
+  l.paneScale = (key) => (key === 'rsi' ? RSI : null);
+  return l;
+}
+
+ok('a drawing started on an indicator pane keeps that pane and its values (#87)', () => {
+  const l = paneLayer();
+  l.setTool('trend');
+  l.handleClick({ point: { x: 100, y: 60, pane: 'rsi' } });
+  l.handleClick({ point: { x: 300, y: 80, pane: null } });
+  assert.ok(l.pending, 'a click on another pane does not finish it');
+  l.handleClick({ point: { x: 300, y: 80, pane: 'rsi' } });
+  const [d] = l.items;
+  assert.deepEqual([d.pane, d.p1.price, d.p2.price], ['rsi', 70, 60]);
+  l.setTool('hline');
+  l.handleClick({ point: { x: 100, y: 300, pane: null } });
+  assert.ok(!('pane' in l.items[1]), 'price drawings are saved as before');
+});
+
+ok('selecting and dragging use the scale of the pane under the pointer', () => {
+  const l = paneLayer();
+  l.items = [{ id: 'r', type: 'hline', color: '#fff', pane: 'rsi', p1: { time: 1000, price: 70 }, p2: { time: 1000, price: 70 } },
+    { id: 'p', type: 'hline', color: '#fff', p1: { time: 1000, price: 94 }, p2: { time: 1000, price: 94 } }]; // both at y = 60
+  l._changed(true);
+  assert.equal(l.hitTest(200, 60), 'p');
+  assert.equal(l.hitTest(200, 60, { pane: 'rsi' }), 'r');
+  assert.equal(l.hitTest(200, 60, { pane: 'macd' }), null, 'a pane that is not on the chart has nothing');
+  assert.equal(l.beginDrag(200, 60, 'rsi'), true);
+  l.dragMove(200, 80); l.endDrag();
+  assert.deepEqual(l.items.map((d) => d.p1.price), [60, 94]);
+  l.undo();
+  assert.deepEqual(l.items.map((d) => d.p1.price), [70, 94]);
+  l.items[0].locked = true;
+  assert.equal(l.eraseAt(200, 60, new Set(), 'rsi'), null, 'a locked one stays');
+});
+
+ok('each pane shows only its own price tags', () => {
+  const l = paneLayer();
+  l.items = [{ id: 'r', type: 'hline', color: '#fff', pane: 'rsi', p1: { time: 1000, price: 70 }, p2: { time: 1000, price: 70 } },
+    { id: 'p', type: 'hline', color: '#fff', p1: { time: 1000, price: 94 }, p2: { time: 1000, price: 94 } }];
+  l._changed(false);
+  assert.deepEqual(l.priceAxisViews().map((v) => v.text()), ['94']);
+  assert.deepEqual(l.axisViews('rsi').map((v) => v.text()), ['70.00']);
+  assert.equal(l.axisViews('macd').length, 0);
+});
+
+ok('position, VWAP and volume tools do nothing on an indicator pane but say so', () => {
+  for (const tool of ['long', 'short', 'avwap', 'vprofile']) {
+    const l = paneLayer(), said = [];
+    l.onPriceOnly = (x) => said.push(x);
+    l.setTool(tool);
+    l.handleClick({ point: { x: 100, y: 60, pane: 'rsi' } });
+    assert.deepEqual([l.items.length, l.pending, said], [0, null, [tool]]);
+  }
+});
+
 console.log(`drawings: ${n} checks passed`);

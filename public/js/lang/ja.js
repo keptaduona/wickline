@@ -606,6 +606,7 @@ export default {
   'avwap.bandColor': 'バンドの色',
   'avwap.fill': 'バンドを塗りつぶす',
   'draw.edit': '価格・日時・ラベルを編集（描画をダブルクリックでも可）',
+  'draw.priceOnly': '{tool}は価格チャートでのみ使えます',
   'draw.duplicate': '複製 (Ctrl+D)',
   'draw.lock': 'ロック：選択と編集はできますが、ドラッグはできません',
   'draw.unlock': 'ロック解除',

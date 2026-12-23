@@ -606,6 +606,7 @@ export default {
   'avwap.bandColor': 'Bandfarbe',
   'avwap.fill': 'Bänder füllen',
   'draw.edit': 'Preise, Daten und Beschriftung bearbeiten (oder die Zeichnung doppelklicken)',
+  'draw.priceOnly': '{tool} funktioniert nur im Kurs-Chart',
   'draw.duplicate': 'Duplizieren (Strg+D)',
   'draw.lock': 'Sperren: bleibt auswählbar und bearbeitbar, lässt sich aber nicht ziehen',
   'draw.unlock': 'Entsperren',

@@ -606,6 +606,7 @@ export default {
   'avwap.bandColor': 'Cor da banda',
   'avwap.fill': 'Preencher bandas',
   'draw.edit': 'Editar preços, datas e rótulo (ou clique duas vezes no desenho)',
+  'draw.priceOnly': '{tool} funciona apenas no gráfico de preços',
   'draw.duplicate': 'Duplicar (Ctrl+D)',
   'draw.lock': 'Bloquear: ainda pode ser selecionado e editado, mas não arrastado',
   'draw.unlock': 'Desbloquear',

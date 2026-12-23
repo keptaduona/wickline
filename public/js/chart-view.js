@@ -6,7 +6,7 @@ import * as LWC from '../vendor/lightweight-charts.mjs';
 import { createFeed, tfById, parseSymbol, displayTicker, isCryptoSymbol, sourceName } from './datafeed.js';
 import { tfIdOf } from './timeframes.js';
 import { INDICATORS, PALETTE, UP, DOWN, defaultParams, indicatorLabel, optionLabel, heikinAshi, heikinAshiAt } from './indicators.js';
-import { DrawingLayer, DRAW_COLORS, SYMBOL_SIZE, TOOLS, isSymbol } from './drawings.js';
+import { DrawingLayer, DRAW_COLORS, PaneDrawings, SYMBOL_SIZE, TOOLS, isSymbol } from './drawings.js';
 import { ShiftDragMeasure } from './shift-measure.js';
 import { BarInspector, barChange, barIndexAt, placeBox } from './bar-inspector.js';
 import { PriceAxisActions } from './price-axis-actions.js';
@@ -191,6 +191,7 @@ function normalizeIndicator(i) {
     for (const [k, c] of Object.entries(i.colors)) if (/^[A-Za-z_][\w]{0,40}$/.test(k) && safeColor(c, null)) colors[k] = safeColor(c);
   }
   const out = { ...i, id: typeof i.id === 'string' && i.id ? i.id.slice(0, 64) : uid(), colors };
+  if (!(Number.isInteger(i.nth) && i.nth > 1 && i.nth < 1000)) delete out.nth; // which one of its kind (paneKey)
   setHiddenFlag(out, i.hidden === true); // hidden from the legend's eye button
   out.paneSize = paneSize(i.paneSize); // the height of its own pane (pane-layout.js)
   if (out.paneSize === undefined) delete out.paneSize;
@@ -554,6 +555,8 @@ export class ChartView {
       onSelect: (d) => this.showDrawBar(d),
       onHistoryChange: () => this.hooks.onDrawingHistory?.(this),
       onReveal: () => this.hooks.onDrawingsReveal?.(this),
+      onPriceOnly: (tool) => this.hooks.onPriceOnlyTool?.(this, tool),
+      paneScale: (key) => this.paneScale(key),
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
       styleFor: (tool) => templates.defaultStyle(tool),
     });
@@ -641,9 +644,9 @@ export class ChartView {
   /** Converts a chart time to real UTC seconds (charts show exchange or local time). */
   utcAt(time) { return time - (this.meta.tzOffset || 0); }
 
-  /** (x, y) of a mouse event relative to the price pane, or null when outside its plot area. */
-  paneCoords(e, allowOutside = false) {
-    const pane = this.chart.panes()[0];
+  /** (x, y) of a mouse event relative to the price pane, or to the indicator pane named `key`; null when outside its plot area. */
+  paneCoords(e, allowOutside = false, key = null) {
+    const pane = key ? this.entryOfPane(key)?.series[0].api.getPane() : this.chart.panes()[0];
     const paneEl = pane?.getHTMLElement();
     if (!paneEl) return null;
     const x = e.clientX - this.chartEl.getBoundingClientRect().left;
@@ -652,10 +655,59 @@ export class ChartView {
     return { x, y };
   }
 
+  // --- drawings on indicator panes (#87) ---
+  // They are saved with the symbol's other drawings, under the name of the pane: the indicator's type or
+  // script, and a number from the second one of a kind on. The number stays with the indicator (inst.nth),
+  // so moving panes or removing the first RSI doesn't give its drawings to the other one.
+  paneKey(inst) {
+    const base = inst.type === 'script' ? `script:${inst.scriptId}` : inst.type;
+    const same = this.state.indicators.filter((i) => i.type === inst.type && i.scriptId === inst.scriptId);
+    const used = new Set();
+    for (const i of same) {
+      if (used.has(i.nth)) delete i.nth; // a copy
+      else if (i.nth) used.add(i.nth);
+    }
+    for (const i of same) {
+      if (i.nth) continue;
+      let n = 1;
+      while (used.has(n)) n++;
+      used.add(n);
+      if (n > 1) i.nth = n;
+    }
+    return inst.nth ? `${base}#${inst.nth}` : base;
+  }
+
+  /** The indicator whose pane has that name, or null while it isn't on the chart or is hidden. */
+  entryOfPane(key) {
+    return this.paneEntries().find((e) => !isHidden(e.inst) && !e.offChart && this.paneKey(e.inst) === key) || null;
+  }
+
+  /** What the drawings on a pane need from it: the series that turns y into a value, and how values read there. */
+  paneScale(key) {
+    const api = this.entryOfPane(key)?.series[0].api;
+    return api ? { series: api, format: (v) => api.priceFormatter().format(v) } : null;
+  }
+
+  /** (x, y) of a mouse event in the pane it is over, with that pane's name (null: the price pane), or null outside them. */
+  drawingPoint(e) {
+    for (const pane of [null, ...this.paneEntries().map((x) => this.paneKey(x.inst))]) {
+      const p = this.paneCoords(e, false, pane);
+      if (p) return { ...p, pane };
+    }
+    return null;
+  }
+
+  /** The crosshair's position with the name of its pane, or undefined where nothing can be drawn. */
+  crosshairPoint(param) {
+    if (!param.point || !param.paneIndex) return param.point;
+    const entry = this.paneEntries().find((e) => e.series[0].api.getPane().paneIndex() === param.paneIndex);
+    return entry && { ...param.point, pane: this.paneKey(entry.inst) };
+  }
+
   middleEraseTarget(e, hit) {
     if (!this.chartEl.contains(hit)) return null;
-    const pane = this.chart.panes()[0]?.getHTMLElement();
-    const point = !this.replayPick && !this.drag && pane?.contains(hit) ? this.paneCoords(e) : null;
+    const inPane = this.chart.panes().some((p) => p.getHTMLElement()?.contains(hit));
+    const point = !this.replayPick && !this.drag && inPane ? this.drawingPoint(e) : null;
     return { layer: this.drawings, host: this.chartEl, point };
   }
 
@@ -776,16 +828,16 @@ export class ChartView {
       this.dragged = false;
       if (e.button !== 0) return;
       if (this.alertLineHit(e)?.label) return; // a title click must not begin a co-located drawing drag
-      const p = this.paneCoords(e);
+      const p = this.drawingPoint(e);
       if (!p || this.replayPick) return;
       const pencil = this.drawings.tool === 'pencil';
-      if (!pencil && this.beginPaperDrag(p, e)) return;
-      if (!(pencil ? this.drawings.beginStroke(p.x, p.y) : this.drawings.beginDrag(p.x, p.y))) return;
+      if (!pencil && !p.pane && this.beginPaperDrag(p, e)) return;
+      if (!(pencil ? this.drawings.beginStroke(p.x, p.y, p.pane) : this.drawings.beginDrag(p.x, p.y, p.pane))) return;
       this.chart.applyOptions({ handleScroll: false, handleScale: false });
       const move = (ev) => {
-        if (!pencil) { const q = this.paneCoords(ev, true); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); return; }
+        if (!pencil) { const q = this.paneCoords(ev, true, p.pane); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); return; }
         const all = ev.getCoalescedEvents?.() || []; // every position since the last frame, for a smooth line
-        for (const c of all.length ? all : [ev]) { const q = this.paneCoords(c, true); if (q) this.drawings.strokeTo(q.x, q.y); }
+        for (const c of all.length ? all : [ev]) { const q = this.paneCoords(c, true, p.pane); if (q) this.drawings.strokeTo(q.x, q.y); }
       };
       const up = () => {
         window.removeEventListener('pointermove', move);
@@ -797,9 +849,9 @@ export class ChartView {
       window.addEventListener('pointerup', up);
     }, true);
     this.chartEl.addEventListener('dblclick', (e) => {
-      const p = this.paneCoords(e);
+      const p = this.drawingPoint(e);
       if (!p || this.replayPick || this.drawings.tool !== 'cursor') return;
-      const id = this.drawings.hitTest(p.x, p.y);
+      const id = this.drawings.hitTest(p.x, p.y, { pane: p.pane });
       if (!id) return;
       e.preventDefault();
       this.drawings.select(id);
@@ -831,7 +883,7 @@ export class ChartView {
       if (this.replayPick) { this.pickReplayAt(this.paneCoords(e)); return; }
       const alert = this.alertLineHit(e);
       if (alert) { e.preventDefault(); this.hooks.onEditAlertLine(this, alert.id); return; }
-      this.drawings.handleClick({ point: this.paneCoords(e), shift: e.shiftKey });
+      this.drawings.handleClick({ point: this.drawingPoint(e), shift: e.shiftKey });
     }, true);
 
     this.chart.subscribeCrosshairMove((param) => {
@@ -841,7 +893,7 @@ export class ChartView {
         const id = param.hoveredObjectId;
         this.hoveredAlertId = typeof id === 'string' && id.startsWith(ALERT_LINE_ID_PREFIX) ? id.slice(ALERT_LINE_ID_PREFIX.length) : null;
       }
-      if (real) this.drawings.handleMove(param);
+      if (real) this.drawings.handleMove({ point: this.crosshairPoint(param), sourceEvent: param.sourceEvent });
       if (this.replayPick) this.movePick(param);
       else if (real && !this.drag) this.chartEl.style.cursor = param.point && this.paperHit(param.point.y) ? 'ns-resize'
         : !param.sourceEvent.buttons && this.alertLineHit(param.sourceEvent) ? 'pointer' : '';
@@ -1029,12 +1081,18 @@ export class ChartView {
     openPointEditor(anchor, d, {
       title: TOOLS[d.type]?.label || '',
       daily: this.tf.daily,
-      precision: this.meta?.precision ?? 2,
+      precision: d.pane ? this.panePrecision(d.pane) : this.meta?.precision ?? 2,
       decimalComma: (1.5).toLocaleString(locale).includes(','),
       toDisplay: (t) => clockSeconds(this.meta, t, this.tzZone, this.tf.daily),
       fromDisplay: (t) => chartSeconds(this.meta, t, this.tzZone, this.tf.daily),
       onChange: (patch) => this.drawings.updateSelected(patch),
     });
+  }
+
+  /** Decimals for a value on an indicator's pane: its own, or enough for a small one (a MACD of 0.0123). */
+  panePrecision(key) {
+    const def = this.entryOfPane(key)?.def;
+    return def?.format === 'volume' ? 0 : def?.precision ?? Math.max(4, this.meta?.precision ?? 2);
   }
 
   togglePointEditor(anchor) {
@@ -1078,7 +1136,7 @@ export class ChartView {
       const input = stroke.querySelector('input');
       if (document.activeElement !== input) input.value = width;
     }
-    bar.querySelector('[data-db="alert"]').hidden = !(d.type === 'hline' || d.type === 'hray');
+    bar.querySelector('[data-db="alert"]').hidden = !!d.pane || !(d.type === 'hline' || d.type === 'hray'); // alerts watch the price
     bar.querySelector('.db-colors').hidden = isFib(d.type) || ['vprofile', 'long', 'short', 'measure'].includes(d.type);
     const labels = bar.querySelector('[data-db="labels"]');
     labels.hidden = !['long', 'short', 'avwap'].includes(d.type); // a Fib's labels are in its settings
@@ -1331,6 +1389,7 @@ export class ChartView {
       first.attachPrimitive(prim);
       entry.layerPrims = [{ prim, target: first }];
     }
+    if (!def.overlay) first.attachPrimitive(new PaneDrawings(this.drawings, () => this.paneKey(inst))); // gone with the series
     if (isHidden(inst)) applyEntryVisibility(entry); // hidden with the eye button: stays hidden when rebuilt
   }
 

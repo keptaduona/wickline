@@ -1,6 +1,6 @@
 // Offline Electron checks with real mouse input for the drawing features of 0.1.30: hiding every drawing,
 // reversed fib levels, the footer's range buttons (#105), the visible range's high and low (#109), the
-// pencil (#100) and the fib extension and channel (#98).
+// pencil (#100), the fib extension and channel (#98), and drawings on indicator panes (#87).
 // Run: npm run test:e2e:drawing-features. Optional screenshots: WICKLINE_DRAW_SHOTS=<directory>.
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const file = fileURLToPath(import.meta.url);
-const PARTS = ['hide', 'footer', 'pencil', 'fib'];
+const PARTS = ['hide', 'footer', 'pencil', 'fib', 'panes'];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (!process.versions.electron) {
@@ -53,7 +53,7 @@ if (!process.versions.electron) {
       const url = new URL(details.url);
       callback({ cancel: url.origin !== origin || (url.pathname.startsWith('/api/') && url.pathname !== '/api/health') });
     });
-    const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { backgroundThrottling: false } });
+    const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { backgroundThrottling: false, offscreen: true } }); // offscreen: full frame rate while the display sleeps
     const errors = [];
     win.webContents.on('console-message', (event) => {
       if (event.level === 'error' && !/Failed to load resource|ERR_ABORTED/.test(event.message)) errors.push(event.message);
@@ -226,6 +226,76 @@ if (!process.versions.electron) {
         return { type: d.type, through: Math.abs(yAt(one) - y), mid: Math.abs(yAt(half) - (yAt(one) + yAt(zero)) / 2), n: g.lines.length }; })()`);
       check('three clicks place a channel with level 1 through the third point', ch.type === 'fibchannel' && ch.through < 0.01 && ch.mid < 0.01 && ch.n === 7, ch);
       await shot('fib-channel');
+      },
+      async panes() {
+      /** Page coordinates in the pane of the indicator with that name: a fraction of the width, and a value of the indicator. */
+      const on = (key, fx, value) => run(`(() => { const v = ${V}, api = v.entryOfPane(${JSON.stringify(key)}).series[0].api, r = api.getPane().getHTMLElement().getBoundingClientRect();
+        return [r.left + v.chart.timeScale().width() * ${fx}, r.top + api.priceToCoordinate(${value})]; })()`);
+      const near = (a, b, by = 1.5) => Math.abs(a - b) < by;
+      await pick('lines', 'trend');
+      await click(...await on('rsi', 0.3, 40)); await click(...await on('rsi', 0.7, 60));
+      let [d] = await drawings();
+      check('two clicks on the RSI pane place a trendline in RSI values', d?.type === 'trend' && d.pane === 'rsi' && near(d.p1.price, 40) && near(d.p2.price, 60), d);
+      await pick('lines', 'trend');
+      await click(...await on('rsi', 0.2, 50)); await clickAt(0.5, 0.5);
+      check('a click on the price pane does not finish it', (await drawings()).length === 1 && await run(`${V}.drawings.pending?.pane === 'rsi'`));
+      await key('Escape'); await key('Escape');
+      await pick('levels', 'hline');
+      await click(...await on('rsi', 0.5, 70));
+      await pick('lines', 'channel');
+      await click(...await on('rsi', 0.1, 30)); await click(...await on('rsi', 0.35, 45)); await click(...await on('rsi', 0.2, 55));
+      await pick('fib', 'fib');
+      await click(...await on('rsi', 0.75, 35)); await click(...await on('rsi', 0.95, 65));
+      const all = await drawings();
+      check('horizontal line, channel and fib work there too', all.map((x) => x.type).join() === 'trend,hline,channel,fib' && all.every((x) => x.pane === 'rsi'), all.map((x) => [x.type, x.pane]));
+      check('the horizontal line has its value on the RSI scale only', await run(`(() => { const l = ${V}.drawings; return l.axisViews('rsi').length === 1 && Math.abs(parseFloat(l.axisViews('rsi')[0].text()) - 70) < 1.5 && l.priceAxisViews().length === 0; })()`));
+      await key('Escape');
+      await shot('panes');
+
+      const [hx, hy] = await on('rsi', 0.5, all[1].p1.price);
+      await click(hx, hy);
+      check('a click selects it and its bar has no price alert button', await run(`${V}.drawings.selected?.type === 'hline' && document.querySelector('.draw-bar').hidden === false && document.querySelector('.draw-bar [data-db="alert"]').hidden`));
+      const [, to] = await on('rsi', 0.5, 80);
+      await drag(hx + 60, hy, hx + 60, to);
+      check('dragging moves it on the RSI scale', near((await drawings())[1].p1.price, 80), (await drawings())[1]);
+      await key('Z', ['control']);
+      check('undo puts it back', near((await drawings())[1].p1.price, 70), (await drawings())[1]);
+      await run(`${V}.drawings.updateSelected({ locked: true })`);
+      await drag(hx + 60, hy, hx + 60, to);
+      check('a locked one stays where it is', near((await drawings())[1].p1.price, 70));
+      await run(`${V}.drawings.updateSelected({ locked: undefined })`);
+      await pick('positions', 'long');
+      await click(...await on('rsi', 0.5, 50));
+      check('a position tool draws nothing there and a message says why', (await drawings()).length === 4 && await run(`/works on the price chart only/.test(document.body.textContent)`));
+      await key('Escape');
+
+      await run(`${V}.addIndicator('macd')`); await wait(300); await frames();
+      await run(`${V}.addIndicator('rsi')`); await wait(300); await frames();
+      const names = () => run(`${V}.paneEntries().map((e) => ${V}.paneKey(e.inst))`);
+      check('a second RSI has its own name', (await names()).join() === 'rsi,macd,rsi#2', await names());
+      await pick('levels', 'hline');
+      const [ax, ay] = await run(`(() => { const v = ${V}, r = v.entryOfPane('macd').series[0].api.getPane().getHTMLElement().getBoundingClientRect(); return [r.left + 200, r.top + r.height / 3]; })()`);
+      await click(ax, ay);
+      await pick('levels', 'hline');
+      await click(...await on('rsi#2', 0.5, 50));
+      const later = (await drawings()).slice(4);
+      check('each pane keeps its own drawings', later.map((x) => x.pane).join() === 'macd,rsi#2', later);
+      check('a value on the MACD pane has 4 decimals in the editor', await run(`${V}.panePrecision('macd') === 4`), await run(`${V}.panePrecision('macd')`));
+      await key('Escape'); await shot('panes-three');
+
+      const first = await run(`${V}.paneEntries()[0].inst.id`);
+      await run(`${V}.removeIndicator(${JSON.stringify(first)})`); await wait(300); await frames();
+      check('removing the first RSI leaves the name of the second', (await names()).join() === 'macd,rsi#2', await names());
+      check('its drawings stay saved and are not on another pane', (await drawings()).filter((x) => x.pane === 'rsi').length === 4
+        && await run(`(() => { const v = ${V}, y = v.entryOfPane('rsi#2').series[0].api.priceToCoordinate(70); return v.drawings.hitTest(300, y, { pane: 'rsi#2' }) === null; })()`));
+      const back = await run(`${V}.addIndicator('rsi')`); await wait(300); await frames();
+      check('adding it again brings them back', (await names()).join() === 'macd,rsi#2,rsi', [await names(), back]);
+      const [ex, ey] = await on('rsi', 0.5, 70);
+      const n = (await drawings()).length;
+      mouse('mouseMove', ex, ey); mouse('mouseDown', ex, ey, { button: 'middle' }); await wait(60); mouse('mouseUp', ex, ey, { button: 'middle' }); await wait(80);
+      check('a middle click erases one', (await drawings()).length === n - 1, [n, (await drawings()).length]);
+      await run(`${V}.hooks.onChange?.(${V})`); await wait(1200);
+      check('the names are saved with the layout', await run(`JSON.stringify(${V}.state.indicators.filter((i) => i.type === 'rsi').map((i) => i.nth ?? 1)) === '[2,1]'`));
       },
     };
     try {
