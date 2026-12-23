@@ -96,6 +96,8 @@ A free, open-source charting platform.
   - Or type a number on the chart (45, 240, 4h, 1D) and press Enter.
 - **Display:**
   - Log or percent scale.
+  - **High and low of the visible range** (the scale button right of **Auto / Log / %** → Lines): tags at the highest and lowest price on screen. They follow as you scroll and zoom.
+  - The range buttons in the bottom bar (1D to ALL) can be turned off under ⚙.
   - **Chart time** (⚙ → Chart time): the time axis, crosshair, replay clock and strategy tester in the exchange's own time (the default), your computer's, UTC, or a named zone, which the settings list shows with its distance from UTC. The status-bar clock and the panels' updated time follow it when you pick a zone; with exchange time they stay on the computer's clock. Daily and longer charts keep their session dates.
   - **Future bars** (⚙ → Future bars): empty bars right of the last candle, 10 by default (0 turns them off, up to 500). The time axis shows their dates, so you can scroll there and place drawings at future times; a drawing keeps its exact time after a reload and once that candle exists. They follow the timeframe: daily charts skip weekends for markets closed then (crypto keeps all 7 days), intraday stock charts jump from the close to the next open, and months step by calendar month. They are time labels only: indicators, scripts, alerts, backtests and downloads never see them, and a replay shows none. The setting is also the empty margin a chart opens with.
   - **Compare** other symbols on the same chart.
@@ -116,6 +118,7 @@ A free, open-source charting platform.
   - **Volatility:** ATR, Historical Volatility, BB Width, Standard Deviation, ATR %, Chaikin Volatility, Ulcer Index, Mass Index, Relative Volatility Index.
 - Shaded bands and clouds; every setting and color is editable.
 - **Hide without removing:** the eye button next to an indicator in the legend hides everything it draws (lines, bands, markers, trade lines) and brings it back with the same settings. With two or more indicators, the eye next to the symbol hides or shows them all at once.
+- **Pane buttons:** hover an indicator's name in its pane for buttons that move the pane up or down, or maximize it over the other panes and bring them back. Drag the line between two panes to change their heights. Order and heights are saved with the chart.
 - **Indicator templates** (Indicators → **Templates**): save a chart's indicators and strategies with their settings and colors under a name, then put the same set on any chart with a click. Using a template replaces the chart's indicators.
 - **Your own indicators in JavaScript**, with a built-in editor. See [below](#writing-your-own-indicators).
 - **Community scripts:** browse indicators and strategies other traders published (Indicators → **Community**), sort by most liked or newest, and add one to your chart with a click. Publish your own from the script editor. See [Sharing scripts](#sharing-scripts-with-everyone).
@@ -151,18 +154,21 @@ A free, open-source charting platform.
 **Drawing & alerts**
 - **Drawing tools:**
   - **Lines:** trend line, ray, extended line, arrow.
+  - **Pencil:** press and drag to draw by hand (`Alt+D`). It stays on until `Esc`.
   - **Levels:** horizontal line, horizontal ray, vertical line, anchored VWAP (the volume-weighted average price from the bar you click on). An anchored VWAP can also show selectable 1σ/2σ/3σ deviation bands (volume-weighted standard deviation), with its own gear panel.
   - **Shapes & text:** rectangle, parallel channel, text, price note.
   - **Arrow symbols:** up and down arrows with an optional label (a count, a note…) and an adjustable size; the label and the arrow scale together.
   - **Volume:** fixed-range volume profile — click the start and end bars to see volume by price, with POC and the value area (VAH/VAL). It stays anchored to that range and recalculates if you drag either end. Its gear sets placement (bars grow left or right), width (% of the box), row layout (a fixed number of rows, or ticks per row), volume type (up/down or total), how a bar's volume spreads across rows (uniform, or a normal curve centred in the bar), value-area volume %, the up/down and value-area colors, and which of VAH, VAL, POC to show — each level has its own line-color picker.
-  - **Analysis:** Fibonacci retracement, measure, long position, short position (click the entry, then the target; or click twice in one spot for a ready-made one).
+  - **Analysis:** Fibonacci retracement, trend-based fib extension (three clicks: the move's start, its end, then where the levels start), fib channel (two clicks for its line, a third for its width), measure, long position, short position (click the entry, then the target; or click twice in one spot for a ready-made one).
+- **On indicator panes too:** every tool except the positions, anchored VWAP and volume profile also draws on an indicator's pane (a trendline on the RSI, a level on the MACD), in that indicator's values. These drawings are saved with the symbol under the indicator's name: they leave the chart with the indicator and return when it is added again.
+- **Hide all drawings:** the eye in the drawing toolbar hides every drawing on every chart and shows them again. Picking a tool also shows them.
 - **Editing:** drag drawings and their handles. Change colors from the drawing's toolbar, and hide the labels of a position or anchored VWAP there too. Duplicate a drawing (`Ctrl+D`), or lock it so it can't be dragged by accident (it can still be edited and deleted).
 - **Style templates:** the bookmark button in a drawing's toolbar saves its look (color, line style, thickness, Fib levels) under a name for that tool, and applies a saved one to the selected drawing. **Use for new drawings** makes it the look every new drawing of that tool starts with; **Reset default** goes back to the standard look.
 - **Undo / redo:** `Ctrl+Z` takes back the last change to a chart's drawings (placing, moving, resizing, restyling, deleting, clearing all), `Ctrl+Y` or `Ctrl+Shift+Z` puts it back. Each chart keeps the last 100 steps per symbol while the app is open.
 - **Favorite drawing tools:** star a tool in its menu to add it to a floating bar, in the order you star them. Click an icon to draw, or drag the grip to move the bar within the chart area. A long bar scrolls horizontally (the mouse wheel works too). Favorites and the bar's position are saved and shared with pop-out windows; unstar the last tool to hide the bar.
 - **Exact values:** double-click a drawing (or press the pencil in its toolbar) to type the price and date of each of its points, the entry, target and stop of a position, and a label for a line, level or rectangle, placed at its left, middle or right.
 - **Magnet:** the magnet button in the drawing toolbar cycles **off → weak → strong**. Weak snaps a point you place or drag to the bar's open, high, low or close when the pointer is close to it; strong always snaps to the nearest of the four. A ring shows where it is snapping.
-- **Fib retracement settings:** the gear on a selected Fib opens its levels and options. Change a level's number (0.5 is 50%; "50%" works too), color, or turn it off; add or remove levels; show or hide the trend line, level numbers, prices and the background; extend the lines to the left or right; and space the levels on a log scale.
+- **Fib retracement settings:** the gear on a selected Fib opens its levels and options. Change a level's number (0.5 is 50%; "50%" works too), color, or turn it off; add or remove levels; show or hide the trend line, level numbers, prices and the background; extend the lines to the left or right; reverse the levels (0 and 1 swap ends); and space the levels on a log scale.
 - **Line style:** a selected trend line, ray, extended line, arrow, channel or level line can be solid, dashed or dotted, and any thickness from 1 to 20 px, from the drawing's toolbar.
 - **Level lines on demand:** hold **Shift** while placing or dragging a trend line, ray, extended line, arrow or channel and it snaps to exactly 0°.
 - **Price alerts:** crossing, crossing up or crossing down. You get a sound, an on-screen message and an optional desktop notification. Create them from a horizontal line with one click.
@@ -338,7 +344,7 @@ A static site can also skip the key by pointing at someone's running server unde
 | `Alt+T` · `Alt+H` · `Alt+V` | Trend line · horizontal line · vertical line |
 | `Alt+R` · `Alt+C` · `Alt+X` | Rectangle · parallel channel · text |
 | `Alt+F` · `Alt+M` · `Alt+W` | Fib retracement · measure · anchored VWAP |
-| `Alt+P` | Fixed-range volume profile |
+| `Alt+P` · `Alt+D` | Fixed-range volume profile · pencil |
 | `Alt+↑` · `Alt+↓` | Arrow up · arrow down (type its label right after placing it) |
 | `Shift` (while drawing) | Snap the line you are placing or dragging to 0° |
 | `↑` · `↓` | After clicking the watchlist or Markets: previous · next symbol there |
