@@ -17,7 +17,7 @@ import { closeAvwapPanel, openAvwapPanel, avwapPanelId } from './avwap-panel.js'
 import { closeVpPanel, openVpPanel, vpPanelId } from './vp-panel.js';
 import { closePointEditor, editablePoints, openPointEditor, pointEditorId, refreshPointEditor } from './point-editor.js';
 import { STROKE_STYLES, STROKE_TOOLS, STROKE_WIDTH, clampWidth, strokeOf } from './stroke.js';
-import { BandFill, BarShade, Countdown, TradeLines } from './primitives.js';
+import { BandFill, BarShade, Countdown, TradeLines, RangeTags } from './primitives.js';
 import { extendedPart } from './us-session.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
@@ -231,6 +231,7 @@ export function normalizeChartState(s = {}) {
     lines: {
       prevClose: !!s.lines?.prevClose,
       dayHL: !!s.lines?.dayHL,
+      visibleHL: !!s.lines?.visibleHL, // tags at the highest and lowest candle on screen
     },
     countdown: s.countdown !== false,
     indicatorLegendCollapsed: s.indicatorLegendCollapsed === true,
@@ -557,6 +558,10 @@ export class ChartView {
     });
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
     this.shade = new BarShade(() => this.sessionShading());
+    this.rangeTags = new RangeTags(() => (this.state.lines.visibleHL ? {
+      count: this.bars.length, pointAt: (i) => this.mainPoint(i), format: (v) => this.formatPrice(v),
+      color: THEMES[currentTheme].strong, halo: THEMES[currentTheme].bg,
+    } : null));
     // The future's time points: a series with no values on a hidden scale of its own, so only the
     // time scale sees them (labels, crosshair, drawings). this.bars never holds them (syncFuture).
     this.future = [];
@@ -1134,6 +1139,7 @@ export class ChartView {
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
     this.main.attachPrimitive(this.shade);
+    this.main.attachPrimitive(this.rangeTags);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1787,6 +1793,7 @@ export class ChartView {
         this.main.detachPrimitive(this.drawings);
         this.main.detachPrimitive(this.countdown);
         this.main.detachPrimitive(this.shade);
+        this.main.detachPrimitive(this.rangeTags);
         this.alertLines = []; this.extLine = null;
         try { this.chart.removeSeries(this.main); } catch { /* gone */ }
         this.main = null;
@@ -1846,11 +1853,12 @@ export class ChartView {
     else if (key === 'invert') s.invertScale = !s.invertScale;
     else if (key === 'lock') this.toggleScaleLock(!s.lockScale);
     else if (key === 'fit') this.toggleScaleLock(false);
-    else if (['prevClose', 'dayHL'].includes(key)) s.lines[key] = !s.lines[key];
+    else if (['prevClose', 'dayHL', 'visibleHL'].includes(key)) s.lines[key] = !s.lines[key];
     else if (key === 'countdown') s.countdown = !s.countdown;
     else return;
     this.applyScaleMode();
     this.updateScaleLines();
+    this.rangeTags.refresh();
     this.applyCountdown();
     this.hooks.onChange?.(this);
   }

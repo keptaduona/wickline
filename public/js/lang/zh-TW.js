@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': 'K線收盤倒數',
+  'app.scale.visibleHL': '可見範圍最高價和最低價',
   'app.range.title': '區間',
   'app.range.tip': '將圖表縮放到此區間',
   'app.hdr.settings': '資料來源、語言與設定',

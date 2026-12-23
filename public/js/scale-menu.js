@@ -26,6 +26,7 @@ const SECTIONS = [
   ]],
   ['app.scale.labels', [
     ['countdown', 'app.scale.countdown', 'check', (s) => s.countdown !== false],
+    ['visibleHL', 'app.scale.visibleHL', 'check', (s) => !!s.lines?.visibleHL],
   ]],
 ];
 

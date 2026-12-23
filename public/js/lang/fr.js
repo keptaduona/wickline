@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': 'Compte à rebours de clôture',
+  'app.scale.visibleHL': 'Plus haut et plus bas de la plage visible',
   'app.range.title': 'Plage',
   'app.range.tip': 'Zoomer le graphique sur cette plage',
   'app.hdr.settings': 'Sources de données, langue et paramètres',

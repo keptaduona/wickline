@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': '봉 마감 카운트다운',
+  'app.scale.visibleHL': '보이는 범위의 고가와 저가',
   'app.range.title': '범위',
   'app.range.tip': '이 범위로 차트를 확대합니다',
   'app.hdr.settings': '데이터 소스, 언어 및 설정',

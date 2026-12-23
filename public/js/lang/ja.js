@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': '足の確定までのカウントダウン',
+  'app.scale.visibleHL': '表示範囲の高値と安値',
   'app.range.title': '期間',
   'app.range.tip': 'この期間にズームします',
   'app.hdr.settings': 'データソース・言語・設定',

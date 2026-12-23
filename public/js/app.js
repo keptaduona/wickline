@@ -633,7 +633,7 @@ function syncHeader() {
     b.setAttribute('aria-pressed', String(on));
   }
   const l = v.state.lines || {};
-  $('#scale-opts').classList.toggle('on', !!(v.state.invertScale || v.state.lockScale || l.prevClose || l.dayHL || v.state.countdown === false));
+  $('#scale-opts').classList.toggle('on', !!(v.state.invertScale || v.state.lockScale || l.prevClose || l.dayHL || l.visibleHL || v.state.countdown === false));
   for (const b of $('#range-row').querySelectorAll('[data-range]')) {
     const on = b.dataset.range === v.range;
     b.classList.toggle('on', on);

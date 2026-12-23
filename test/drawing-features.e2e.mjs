@@ -1,5 +1,5 @@
 // Offline Electron checks with real mouse input for the drawing features of 0.1.30: hiding every drawing,
-// reversed fib levels and the footer's range buttons (#105).
+// reversed fib levels, the footer's range buttons (#105) and the visible range's high and low (#109).
 // Run: npm run test:e2e:drawing-features. Optional screenshots: WICKLINE_DRAW_SHOTS=<directory>.
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -135,6 +135,22 @@ if (!process.versions.electron) {
       check('the setting removes them, and the footer stays', await run(`document.querySelector('#range-row').getClientRects().length === 0`));
       await shot('footer-without-range');
       await run(`localStorage.setItem('wickline.rangeBar', 'true')`);
+      // --- high and low of the visible range (#109) ---
+      const tags = () => run(`(() => { const v = ${V}, out = []; const ctx = new Proxy({}, { get: (_, k) => (...a) => { if (k === 'fillText') out.push([a[0], Math.round(a[1]), Math.round(a[2])]); }, set: () => true });
+        const h = v.chart.panes()[0].getHeight(); v.rangeTags.draw({ useMediaCoordinateSpace: (f) => f({ context: ctx, mediaSize: { width: v.chart.timeScale().width(), height: h } }) }); return out; })()`);
+      const expected = () => run(`(() => { const v = ${V}, r = v.chart.timeScale().getVisibleLogicalRange(); const l = v.bars.filter((b, i) => i >= Math.ceil(r.from - 0.5) && i <= Math.floor(r.to + 0.5)); return [Math.max(...l.map((b) => b.high)), Math.min(...l.map((b) => b.low))].map((x) => v.formatPrice(x)); })()`);
+      check('the tags are off by default', (await tags()).length === 0);
+      await press('#scale-opts');
+      await run(`document.querySelector('.scale-menu [data-scale="visibleHL"]').click()`); await frames();
+      await shot('high-low-menu');
+      await run(`document.querySelector('.scale-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      const first = await tags(), want1 = await expected();
+      check('turned on, they show the highest and lowest price on screen', first.length === 2 && first.every((x, k) => x[0] === want1[k]), { first, want1 });
+      await run(`${V}.chart.timeScale().setVisibleLogicalRange({ from: 20, to: 70 })`); await frames();
+      const second = await tags(), want2 = await expected();
+      check('they follow the chart when it scrolls', second.every((x, k) => x[0] === want2[k]) && second[0][0] !== first[0][0], { second, want2 });
+      await shot('high-low-tags');
+      check('they are saved with the chart', await run(`JSON.stringify(${V}.state.lines)`) === '{"prevClose":false,"dayHL":false,"visibleHL":true}');
       check('no renderer errors', errors.length === 0, errors.join(' | '));
     } catch (error) {
       failed++;

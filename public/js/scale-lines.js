@@ -35,3 +35,21 @@ export function scaleLines(bars, { prevClose = false, dayHL = false } = {}) {
   }
   return out;
 }
+
+/**
+ * The highest high and lowest low on screen (issue #109): { high, low }, each { index, price }, or null
+ * when no bar is in view. `range` is the time scale's visible logical range and `pointAt(i)` the plotted
+ * bar: { high, low }, or { value } on line charts. Of equal extremes the newest one counts.
+ */
+export function visibleExtremes(range, count, pointAt) {
+  if (!range || !count) return null;
+  const from = Math.max(0, Math.ceil(range.from - 0.5)), to = Math.min(count - 1, Math.floor(range.to + 0.5));
+  let high = null, low = null;
+  for (let i = from; i <= to; i++) {
+    const p = pointAt(i);
+    const hi = p?.high ?? p?.value, lo = p?.low ?? p?.value;
+    if (Number.isFinite(hi) && (!high || hi >= high.price)) high = { index: i, price: hi };
+    if (Number.isFinite(lo) && (!low || lo <= low.price)) low = { index: i, price: lo };
+  }
+  return high && low ? { high, low } : null;
+}

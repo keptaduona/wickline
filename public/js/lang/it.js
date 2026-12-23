@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': 'Conto alla rovescia della candela',
+  'app.scale.visibleHL': 'Massimo e minimo dell\'intervallo visibile',
   'app.range.title': 'Intervallo',
   'app.range.tip': 'Ingrandisci il grafico su questo intervallo',
   'app.hdr.settings': 'Fonti dati, lingua e impostazioni',

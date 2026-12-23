@@ -113,6 +113,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': 'Countdown to bar close',
+  'app.scale.visibleHL': 'High and low of the visible range',
   'app.range.title': 'Range',
   'app.range.tip': 'Zoom the chart to this range',
   'app.hdr.settings': 'Data sources, language & settings',

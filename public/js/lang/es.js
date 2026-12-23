@@ -111,6 +111,7 @@ export default {
   'app.scale.line.dayHigh': 'H',
   'app.scale.line.dayLow': 'L',
   'app.scale.countdown': 'Cuenta atrás al cierre de la vela',
+  'app.scale.visibleHL': 'Máximo y mínimo del rango visible',
   'app.range.title': 'Rango',
   'app.range.tip': 'Acercar el gráfico a este rango',
   'app.hdr.settings': 'Fuentes de datos, idioma y configuración',
