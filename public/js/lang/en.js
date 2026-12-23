@@ -99,7 +99,7 @@ export default {
   'app.scale.percent': 'Percent',
   'app.scale.indexed': 'Indexed to 100',
   'app.scale.invert': 'Invert scale',
-  'app.scale.lock': 'Lock price to bar ratio',
+  'app.scale.lock': 'Lock price range',
   'app.scale.priceScale': 'Price scale',
   'app.scale.axis': 'Axis',
   'app.scale.lines': 'Lines',

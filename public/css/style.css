@@ -680,8 +680,13 @@ body.popout .hide-popout { display: none; }
   border-top: 1px solid var(--border);
   white-space: nowrap; overflow: hidden;
 }
-/* Footer quick ranges and price scale modes: scrollable when narrow, the picked one accented. */
-.status-ranges, .status-scale { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* When the footer is too narrow its long texts give way, the credit first; the buttons keep their size. */
+.statusbar > * { flex: none; }
+#source, .foot-credit { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#source { flex: 0 1 auto; }
+.foot-credit { flex: 0 1000 auto; }
+/* Footer quick ranges and price scale modes: the picked one accented; on a phone they scroll sideways. */
+.status-ranges, .status-scale { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .status-ranges button, .status-scale button {
   height: 20px; padding: 0 6px; border-radius: 4px; white-space: nowrap;
   color: var(--muted); font-size: 11px; font-weight: 600;
@@ -1142,6 +1147,8 @@ select.ts-open { border-color: var(--accent); }
     box-shadow: -12px 0 30px rgba(0, 0, 0, 0.45);
   }
   .brand span, .tb-btn span, .hide-sm { display: none; }
+  .statusbar { gap: 10px; }
+  .status-ranges { flex: 0 1 auto; min-width: 60px; }
   .tool-group > button[data-tool], #clear-drawings, #magnet-btn { width: 34px; height: 34px; }
   .sr-row { grid-template-columns: 90px minmax(0, 1fr) auto; }
   .sr-type, .sr-exch { display: none; }

@@ -200,7 +200,14 @@ function normalizeIndicator(i) {
   return out;
 }
 
+/** A saved price lock: { from, to, unit }, where unit is what the range counts (scaleUnit). Null when it can't be used. */
+function lockOf(l) {
+  if (!l || typeof l !== 'object' || !Number.isFinite(l.from) || !Number.isFinite(l.to) || l.to <= l.from) return null;
+  return { from: l.from, to: l.to, unit: ['percent', 'indexed'].includes(l.unit) ? l.unit : 'price' };
+}
+
 export function normalizeChartState(s = {}) {
+  const lock = lockOf(s.lockRange);
   return {
     symbol: typeof s.symbol === 'string' && s.symbol ? s.symbol.slice(0, 100) : 'BINANCE:BTCUSDT',
     tf: tfIdOf(s.tf) || '1h', // any timeframe (timeframes.js); saved ids stay as they are
@@ -208,7 +215,8 @@ export function normalizeChartState(s = {}) {
     // Price scale (the Scale menu): a saved layout's logScale migrates to the mode.
     scaleMode: ['normal', 'log', 'percent', 'indexed'].includes(s.scaleMode) ? s.scaleMode : s.logScale ? 'log' : 'normal',
     invertScale: !!s.invertScale,
-    lockScale: !!s.lockScale,
+    lockScale: !!s.lockScale && !!lock, // the price range is kept with it, so a reload shows the same one
+    lockRange: s.lockScale ? lock : null,
     // Guide lines and the countdown label on the price scale (the Scale menu's Lines/Labels).
     lines: {
       prevClose: !!s.lines?.prevClose,
@@ -1125,43 +1133,57 @@ export class ChartView {
     return s.scaleMode || 'normal';
   }
 
+  /** What the price scale's numbers count in the applied mode: prices (normal and log), percent, or an index of 100. */
+  scaleUnit() {
+    const m = this.scaleModeApplied();
+    return m === 'percent' || m === 'indexed' ? m : 'price';
+  }
+
   /**
    * Applies the scale mode and inversion to the main series only. Autoscale
    * is NOT touched here: renderAll() runs this after every load, and forcing
    * auto-scale back on would undo a user's dragged price axis while older
    * bars are still loading. Autoscale changes happen only in toggleScaleLock().
+   * A lock ends when the scale starts counting something else (prices to percent):
+   * its range would mean other values there.
    */
   applyScaleMode() {
     const ps = this.main?.priceScale?.();
     if (!ps) return;
+    if (this.state.lockScale && this.state.lockRange?.unit !== this.scaleUnit()) this.toggleScaleLock(false);
     const mode = { normal: LWC.PriceScaleMode.Normal, log: LWC.PriceScaleMode.Logarithmic, percent: LWC.PriceScaleMode.Percentage, indexed: LWC.PriceScaleMode.IndexedTo100 }[this.scaleModeApplied()] ?? LWC.PriceScaleMode.Normal;
-    ps.applyOptions({ mode, invertScale: !!this.state.invertScale });
+    const invertScale = !!this.state.invertScale, now = ps.options?.();
+    // Setting percent or indexed again turns auto-scale back on in the library: only a change is applied.
+    if (now && now.mode === mode && !!now.invertScale === invertScale) return;
+    ps.applyOptions({ mode, invertScale });
   }
 
   /**
    * (Re)applies the lock captured when Lock was turned on (freeze-on-lock):
-   * stops auto-scaling and restores that exact price range, so data loads,
-   * symbol changes and time zooming cannot inherit a stale range — the
-   * capture happens here, at toggle time, never right after setData.
+   * stops auto-scaling and restores that exact price range, so data loads and
+   * time zooming cannot inherit a stale range. The capture happens at toggle
+   * time, never right after setData. The library takes the range of a log scale
+   * as logarithms (but gives it back as prices), so it is set on the normal
+   * scale, which the library converts when the mode goes back to log.
    */
   applyScaleLock() {
     const ps = this.main?.priceScale?.();
-    if (!ps || !this.state.lockScale) return;
-    const range = this.lockRange;
+    const range = this.state.lockRange;
+    if (!ps || !this.state.lockScale || !range) return;
+    const log = this.scaleModeApplied() === 'log';
+    if (log) ps.applyOptions({ mode: LWC.PriceScaleMode.Normal });
     ps.setAutoScale(false);
-    if (range && Number.isFinite(range.from) && Number.isFinite(range.to) && range.to > range.from) ps.setVisibleRange(range);
+    ps.setVisibleRange({ from: range.from, to: range.to });
+    if (log) ps.applyOptions({ mode: LWC.PriceScaleMode.Logarithmic });
   }
 
   /** Lock/Fit from the Scale menu. Lock freezes the range visible right now. */
   toggleScaleLock(lock) {
-    const ps = this.chart?.priceScale?.('right');
-    this.state.lockScale = !!lock;
-    if (lock) {
-      // Capture BEFORE turning auto-scale off, from the bars now on screen.
-      this.lockRange = ps?.getVisibleRange() ?? null;
-      this.applyScaleLock();
-    } else {
-      this.lockRange = null;
+    const range = lock ? lockOf({ ...this.main?.priceScale?.()?.getVisibleRange(), unit: this.scaleUnit() }) : null;
+    this.state.lockRange = range; // captured before auto-scale goes off, from the bars now on screen
+    this.state.lockScale = !!range; // nothing on screen: there is no range to lock
+    if (range) this.applyScaleLock();
+    else {
       // One call drives the main series' scale (the right scale it lives on).
       this.main?.priceScale?.()?.setAutoScale(true);
     }
@@ -1637,6 +1659,7 @@ export class ChartView {
     if (full === this.state.symbol) return;
     this.state.symbol = full;
     this.range = null;
+    this.toggleScaleLock(false); // a price range belongs to its symbol: the next one trades elsewhere
     this.load();
     this.hooks.onSymbol?.(this, full);
   }
@@ -1662,7 +1685,10 @@ export class ChartView {
   setScaleOption(key) {
     this.priceAxisActions?.close();
     const s = this.state;
-    if (['auto', 'normal', 'log', 'percent', 'indexed'].includes(key)) s.scaleMode = key === 'auto' ? 'normal' : key;
+    if (['auto', 'normal', 'log', 'percent', 'indexed'].includes(key)) {
+      s.scaleMode = key === 'auto' ? 'normal' : key;
+      if (key === 'auto') this.toggleScaleLock(false); // also after a lock or a dragged axis: Auto fits the prices again
+    }
     else if (key === 'invert') s.invertScale = !s.invertScale;
     else if (key === 'lock') this.toggleScaleLock(!s.lockScale);
     else if (key === 'fit') this.toggleScaleLock(false);
@@ -2279,8 +2305,9 @@ export class ChartView {
     this.updateQuickTrade();
     this.updateToLatest();
     this.applyScaleMode();
-    // resetView() turns every scale back on auto; a frozen lock wins over it.
-    if (this.state.lockScale) this.applyScaleLock();
+    // resetView() turns every scale back on auto; a frozen lock wins over it. Without a reset
+    // (older bars loaded) the scale keeps its range, also one dragged since.
+    if (resetView) this.applyScaleLock();
     this.updateScaleLines();
     this.applyCountdown();
   }

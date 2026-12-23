@@ -150,7 +150,10 @@ const b64decode = (b) => new TextDecoder().decode(Uint8Array.from(atob(b), (c) =
 // ---------------------------------------------------------------------------
 
 function applyHash(state, hash) {
-  if (hash.get('s')) state.symbol = hash.get('s');
+  if (hash.get('s')) {
+    if (hash.get('s') !== state.symbol) Object.assign(state, { lockScale: false, lockRange: null }); // the saved lock is the other symbol's price range
+    state.symbol = hash.get('s');
+  }
   if (tfIdOf(hash.get('tf'))) state.tf = tfIdOf(hash.get('tf')); // any timeframe: 45m, 4h, 1D…
 }
 

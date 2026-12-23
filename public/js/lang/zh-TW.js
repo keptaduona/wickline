@@ -97,7 +97,7 @@ export default {
   'app.scale.percent': '百分比',
   'app.scale.indexed': '指數化至 100',
   'app.scale.invert': '反轉刻度',
-  'app.scale.lock': '鎖定價格與K線比例',
+  'app.scale.lock': '鎖定價格範圍',
   'app.scale.priceScale': '價格刻度',
   'app.scale.axis': '座標軸',
   'app.scale.lines': '線',

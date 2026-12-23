@@ -97,7 +97,7 @@ export default {
   'app.scale.percent': '퍼센트',
   'app.scale.indexed': '100 기준 지수화',
   'app.scale.invert': '스케일 반전',
-  'app.scale.lock': '가격-바 비율 고정',
+  'app.scale.lock': '가격 범위 고정',
   'app.scale.priceScale': '가격 스케일',
   'app.scale.axis': '축',
   'app.scale.lines': '라인',

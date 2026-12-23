@@ -97,7 +97,7 @@ export default {
   'app.scale.percent': 'Prozent',
   'app.scale.indexed': 'Auf 100 indexiert',
   'app.scale.invert': 'Skala umkehren',
-  'app.scale.lock': 'Preis-Leiste-Verhältnis sperren',
+  'app.scale.lock': 'Preisbereich sperren',
   'app.scale.priceScale': 'Preisskala',
   'app.scale.axis': 'Achse',
   'app.scale.lines': 'Linien',

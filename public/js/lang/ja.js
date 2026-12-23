@@ -97,7 +97,7 @@ export default {
   'app.scale.percent': 'パーセント',
   'app.scale.indexed': '100に指数化',
   'app.scale.invert': 'スケール反転',
-  'app.scale.lock': '価格とバーの比率を固定',
+  'app.scale.lock': '価格範囲を固定',
   'app.scale.priceScale': '価格スケール',
   'app.scale.axis': '軸',
   'app.scale.lines': 'ライン',
