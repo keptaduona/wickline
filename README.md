@@ -273,6 +273,27 @@ A chart first loads a recent stretch, and you can scroll or replay further back.
 
 The desktop app keeps it in its own data folder. With `npm start` it goes to `~/.wickline` (set `WICKLINE_DATA_DIR` for another folder).
 
+### Local MCP server
+
+Wickline can serve a local, read-only MCP server so AI agents (Claude Code, Codex, OpenCode, …) can read your open charts and query market data. It is **off by default**: turn it on under ⚙ → **Local MCP server**, or start with `WICKLINE_MCP=1 npm start`. It listens on loopback only and uses a fresh token on every launch, kept in the `0600` discovery file `mcp.json` next to your data.
+
+Point an MCP client at the stdio launcher, which finds the running app by itself:
+
+```json
+{
+  "mcpServers": {
+    "wickline": {
+      "command": "node",
+      "args": ["/path/to/wickline/mcp.mjs"]
+    }
+  }
+}
+```
+
+(`npm run mcp` from the Wickline folder works too.) Clients that speak Streamable HTTP can POST to `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <token>` from `mcp.json`.
+
+Tools: `get_workspace` (open panes and watchlists), `get_bars`, `get_indicators`, `get_annotations`, `get_trading_state`, and `query_market` (quotes, search, screener, options, heatmap, news, calendar, cryptocap — with an optional `limit` so answers stay small). Nothing can write: no orders, drawings, alerts or settings are ever changed.
+
 ### Website version: optional Twelve Data key
 
 This applies only if you host `public/` as a static website. A web page can't read Yahoo's history or Nasdaq directly, because they block it, so a static site has less:

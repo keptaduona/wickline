@@ -41,7 +41,7 @@ import {
   loadCommunity, communityHtml, communityCount, communityEntry, installedCopy, installCommunity, fetchCommunityCode,
   setCommunityView, likeUrl, isOfficial, authorLabel,
 } from './community.js';
-import { settings, apiUrl, dataMode, appVersion } from './env.js';
+import { settings, apiUrl, dataMode, appVersion, hasMcp } from './env.js';
 import { downloadFile } from './csv.js';
 import { collectSetups, setupsFile, setupsFileName, readSetupsFile, replaceSetups, isSetupKey, SETUPS_MAX_BYTES } from './setups.js';
 import { blockWrites, writeBlocked } from './storage-lock.js';
@@ -50,6 +50,7 @@ import { chosenZone, utcSuffix } from './time-display.js';
 import { tdCheckKey } from './twelvedata.js';
 import { checkForUpdate } from './update.js';
 import { initHistoryUI, openHistorySettings } from './history-ui.js';
+import { createMcpBridge, mcpEnabled, setMcpEnabled } from './mcp-bridge.js';
 import { Screener } from './screener.js';
 import { NewsPanel } from './news.js';
 import { TradingPanel } from './trading.js';
@@ -652,6 +653,7 @@ function syncHeader() {
 // ---------------------------------------------------------------------------
 
 let modeNow = null;
+let mcpBridge = null;
 const IS_DESKTOP = navigator.userAgent.includes('Electron');
 const settingsModal = $('#settings-modal');
 
@@ -686,6 +688,8 @@ window.addEventListener('wickline:alpaca', () => {
 
 function openSettings() {
   openHistorySettings(); // downloaded history: only with the app's own server
+  $('#set-mcp').hidden = !hasMcp(); // local MCP server: only with the app's own server
+  if (hasMcp()) mcpEnabled().then((on) => { $('#set-mcp-on').checked = on; });
   $('#set-lang').value = savedLang() ?? '';
   const tz = $('#set-tz');
   tz.value = settings.chartTimeZone;
@@ -2026,6 +2030,18 @@ dataMode().then((mode) => {
   syncDataMode();
   syncHeader();
   showTab(store.get('sideTab', 'markets'));
+  if (hasMcp()) {
+    mcpBridge = createMcpBridge({
+      popout: POPOUT,
+      getViews: () => views,
+      getActiveView: () => activeView,
+      getWorkspace: () => ws,
+      getAlerts: () => alerts.items,
+      getTrading: () => trading,
+      getWatchlists: () => loadWatchlists(store),
+    });
+    mcpEnabled().then((on) => mcpBridge?.setEnabled(on));
+  }
 });
 if (POPOUT) document.title = `${activeView.ticker} · Wickline`;
 
@@ -2073,4 +2089,14 @@ $('#set-updates').addEventListener('change', (e) => {
   store.set('updateCheck', e.target.checked);
   if (!e.target.checked) { window.wicklineDesktop?.cancelUpdate?.()?.catch?.(() => {}); selfRel = null; } // opted out: stop a download and the install at quit
   updateCheck();
+});
+$('#set-mcp-on').addEventListener('change', async (e) => {
+  const want = e.target.checked;
+  try {
+    const on = await setMcpEnabled(want);
+    e.target.checked = on;
+    mcpBridge?.setEnabled(on);
+  } catch {
+    e.target.checked = !want;
+  }
 });

@@ -30,6 +30,7 @@ import { History, ALPACA_NIGHT } from './lib/history.mjs';
 import { CryptocapStore } from './lib/cryptocap.mjs';
 import { monthOf } from './lib/history-store.mjs';
 import { alpacaSymbol, alpacaBars, inUsSession, isUsOvernight, isBinanceProvider, withOvernightBars } from './lib/history-sources.mjs';
+import { createMcp, loadMcpEnabled } from './lib/mcp.mjs';
 import os from 'node:os';
 
 // The app's version (package.json), reported by /api/health for the desktop app's update notice.
@@ -1427,9 +1428,10 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function handleApi(url, req, res) {
+async function handleApi(url, req, res, mcp) {
   const p = url.searchParams;
-  if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'wickline', version: VERSION, features: ['yahoo', 'stream', 'universe', 'screener', 'stock-screener', 'news', 'calendar', 'cryptocap', 'vci', 'bitstamp', ...(history ? ['history'] : [])] });
+  if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'wickline', version: VERSION, features: ['yahoo', 'stream', 'universe', 'screener', 'stock-screener', 'news', 'calendar', 'cryptocap', 'vci', 'bitstamp', ...(history ? ['history'] : []), ...(mcp ? ['mcp'] : [])] });
+  if (mcp && url.pathname.startsWith('/api/mcp/')) return mcp.handleHttp(url, req, res);
   if (url.pathname.startsWith('/api/history/')) return handleHistory(url, req, res);
   if (url.pathname === '/api/yahoo/stream') return handleStream(url, req, res);
   try {
@@ -1549,9 +1551,9 @@ async function serveFile(filePath, res) {
 }
 
 // Nothing a request does may stop the server: in the desktop app it runs inside the app itself.
-async function handleRequest(req, res) {
+async function handleRequest(req, res, mcp) {
   try {
-    await routeRequest(req, res);
+    await routeRequest(req, res, mcp);
   } catch {
     try {
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
@@ -1560,17 +1562,19 @@ async function handleRequest(req, res) {
   }
 }
 
-async function routeRequest(req, res) {
+async function routeRequest(req, res, mcp) {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host || 'localhost'}`); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
+  if (mcp && url.pathname === '/mcp') return mcp.handleHttp(url, req, res);
+  const mcpPost = mcp && req.method === 'POST' && url.pathname.startsWith('/api/mcp/');
   const historyPost = req.method === 'POST' && url.pathname.startsWith('/api/history/');
-  if (req.method !== 'GET' && !historyPost) { res.writeHead(405); return res.end(); }
+  if (req.method !== 'GET' && !historyPost && !mcpPost) { res.writeHead(405); return res.end(); }
   // A user script's import('/api/...') loads as a script (the worker's CSP allows this server's files).
   // The API answers fetches only; Sec-Fetch-Dest is set by the browser and a page can't change it.
   if (url.pathname.startsWith('/api/') && /^(script|worker|sharedworker|serviceworker)$/.test(req.headers['sec-fetch-dest'] || '')) {
     return sendJson(res, 403, { error: 'Forbidden' });
   }
-  if (url.pathname.startsWith('/api/')) return handleApi(url, req, res);
+  if (url.pathname.startsWith('/api/')) return handleApi(url, req, res, mcp);
 
   let rel;
   try { rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname); } catch { return sendJson(res, 400, { error: 'Bad path' }); }
@@ -1583,13 +1587,35 @@ async function routeRequest(req, res) {
  * Starts the server (also used by the desktop app). Resolves with the port it listens on.
  * dataDir: where downloaded history is kept (none: no downloaded history).
  */
-export function startServer({ port = PORT, host = HOST, dataDir = null } = {}) {
+export function startServer({ port = PORT, host = HOST, dataDir = null, mcp } = {}) {
   if (dataDir && !cryptocap.file) cryptocap = new CryptocapStore({ dir: dataDir });
   if (dataDir && !history) history = new History({ dir: dataDir, sources: { yahoo: { first: async () => null, month: null } } });
+  let boundPort = 0;
+  const connectHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  // MCP is off by default: `mcp: true`, WICKLINE_MCP=1 or a saved enabled flag turn it on.
+  const envMcp = process.env.WICKLINE_MCP;
+  const initiallyEnabled = mcp === false || envMcp === '0' ? false
+    : mcp === true || envMcp === '1' ? true
+    : loadMcpEnabled(dataDir);
+  const mcpInstance = mcp !== false ? createMcp({
+    version: VERSION,
+    enabled: initiallyEnabled,
+    dataDir,
+    serverInfo: () => ({ host: connectHost, port: boundPort, pid: process.pid, version: VERSION, startedAt: Date.now() }),
+    getBaseUrl: () => `http://${connectHost}:${boundPort}`,
+  }) : null;
   return new Promise((resolve, reject) => {
-    const server = http.createServer(handleRequest);
+    const server = http.createServer((req, res) => handleRequest(req, res, mcpInstance));
     server.once('error', reject);
-    server.listen(port, host, () => resolve({ server, port: server.address().port }));
+    server.listen(port, host, () => {
+      boundPort = server.address().port;
+      if (mcpInstance) {
+        if (mcpInstance.enabled) mcpInstance.writeDiscovery();
+        server.once('close', () => mcpInstance.close());
+        process.once('exit', () => mcpInstance.close());
+      }
+      resolve({ server, port: boundPort, ...(mcpInstance ? { mcp: mcpInstance } : {}) });
+    });
   });
 }
 
