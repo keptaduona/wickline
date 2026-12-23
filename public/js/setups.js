@@ -115,6 +115,7 @@ export const EXPORTED = Object.freeze({
   'wickline.drawingTemplates': listOf(template),
   'wickline.drawingDefaults': object, // each tool's style goes through cleanStyle on load
   'wickline.symbolSize': finite,
+  'wickline.paneSize': (v) => (Number.isFinite(v) && v >= 0.02 && v <= 20 ? v : BAD), // height of a new indicator's pane
   'wickline.magnet': text(16),
   'wickline.toolGroups': stringMap,
   'wickline.favoriteTools': listOf(text(32)),

@@ -37,6 +37,7 @@ import { futureTimes } from './future-times.js';
 import { VolumeProfileLayer } from './volume-profile-layer.js';
 import { rangeStart, RANGE_TF } from './chart-range.js';
 import { scaleLines } from './scale-lines.js';
+import { FOLDED, MAIN_STRETCH, PANE_DEFAULT, movePane, paneSize, resizedPanes } from './pane-layout.js';
 
 const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
@@ -190,6 +191,8 @@ function normalizeIndicator(i) {
   }
   const out = { ...i, id: typeof i.id === 'string' && i.id ? i.id.slice(0, 64) : uid(), colors };
   setHiddenFlag(out, i.hidden === true); // hidden from the legend's eye button
+  out.paneSize = paneSize(i.paneSize); // the height of its own pane (pane-layout.js)
+  if (out.paneSize === undefined) delete out.paneSize;
   if (i.type === 'script') {
     // The script declares its settings when it runs (applyScriptResult coerces them then); keep plain values.
     const params = {};
@@ -258,6 +261,10 @@ const ICON_GEAR = '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="c
 const ICON_X = '<svg viewBox="0 0 24 24" width="14" height="14"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
 const ICON_CODE = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_MAX = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const ICON_PANE_UP = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_DOWN = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_MAX = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_RESTORE = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_POP = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
@@ -536,6 +543,8 @@ export class ChartView {
     this.paperFills = [];
     this.paperMarkers = null;
     this.drag = null;
+    this.maxPane = null;         // id of the indicator whose pane fills the chart (not saved)
+    this.paneDrag = null;        // the panes' stretch factors while a pointer is down
 
     this.drawings = new DrawingLayer({
       formatPrice: (v) => this.formatPrice(v),
@@ -870,6 +879,18 @@ export class ChartView {
     this.resizeObserver = new ResizeObserver(() => this.positionPaneLegends());
     this.resizeObserver.observe(this.chartEl);
     this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => this.positionPaneLegends()));
+    // A drag of the line between two panes: its end is read on the window, because the pointer may be let go anywhere.
+    this.chartEl.addEventListener('pointerdown', () => {
+      if (this.maxPane || !this.paneEntries().length) return;
+      this.paneDrag = this.paneFactors();
+      const done = () => {
+        window.removeEventListener('pointerup', done, true);
+        window.removeEventListener('pointercancel', done, true);
+        setTimeout(() => this.endPaneDrag()); // after the chart library handled the same event
+      };
+      window.addEventListener('pointerup', done, true);
+      window.addEventListener('pointercancel', done, true);
+    }, true);
 
     const onLegendClick = (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -880,6 +901,9 @@ export class ChartView {
       const id = row.dataset.id;
       if (btn.dataset.act === 'eye') this.setIndicatorHidden(id, !isHidden(this.live.get(id)?.inst));
       else if (btn.dataset.act === 'remove') this.removeIndicator(id);
+      else if (btn.dataset.act === 'pane-up') this.moveIndicatorPane(id, -1);
+      else if (btn.dataset.act === 'pane-down') this.moveIndicatorPane(id, 1);
+      else if (btn.dataset.act === 'pane-max') this.toggleMaxPane(id);
       else if (btn.dataset.act === 'code') this.hooks.onEditScript?.(this, this.live.get(id)?.inst.scriptId);
       else this.openSettings(id, btn);
     };
@@ -1281,7 +1305,6 @@ export class ChartView {
       price: level, color: def.levelColors?.[k] || THEMES[currentTheme].level,
       lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false,
     }));
-    if (!def.overlay) first.getPane().setStretchFactor(0.3);
     entry.fillPrims = (def.fills || []).map((f) => {
       const prim = new BandFill(() => this.fillArrays(entry, f), f);
       first.attachPrimitive(prim);
@@ -1296,6 +1319,84 @@ export class ChartView {
       entry.layerPrims = [{ prim, target: first }];
     }
     if (isHidden(inst)) applyEntryVisibility(entry); // hidden with the eye button: stays hidden when rebuilt
+  }
+
+  /** The indicators with a pane of their own, top to bottom. */
+  paneEntries() {
+    return this.state.indicators.map((i) => this.live.get(i.id)).filter((e) => !!e?.series?.length && !!e.def && !e.def.overlay);
+  }
+
+  paneFactors() {
+    return {
+      main: this.chart.panes()[0].getStretchFactor(),
+      panes: this.paneEntries().map((e) => ({ id: e.inst.id, factor: e.series[0].api.getPane().getStretchFactor() })),
+    };
+  }
+
+  /**
+   * Puts every indicator pane at its place and saved height, or lets the maximized one fill the chart.
+   * The price pane is always the first. Panes are found through their series: an index is only valid
+   * until the next pane moves. buildLegend calls it, so it runs after every added or removed series.
+   */
+  layoutPanes() {
+    if (this.destroyed) return;
+    const panes = this.paneEntries();
+    const max = panes.some((e) => e.inst.id === this.maxPane) ? this.maxPane : null;
+    panes.forEach((e, k) => {
+      const pane = e.series[0].api.getPane();
+      if (pane.paneIndex() !== k + 1 && k + 1 < this.chart.panes().length) pane.moveTo(k + 1);
+    });
+    if (!this.paneDrag) { // while a separator is dragged the heights are the user's
+      const set = (pane, f) => { if (Math.abs(pane.getStretchFactor() - f) > 1e-9) pane.setStretchFactor(f); };
+      set(this.chart.panes()[0], max ? FOLDED : MAIN_STRETCH);
+      for (const e of panes) {
+        set(e.series[0].api.getPane(), max ? (e.inst.id === max ? MAIN_STRETCH : FOLDED) : (e.inst.paneSize ?? PANE_DEFAULT) * MAIN_STRETCH);
+      }
+    }
+    if (this.el.classList.contains('pane-max') !== !!max) {
+      this.el.classList.toggle('pane-max', !!max);
+      this.chart.applyOptions({ layout: { panes: { enableResize: !max } } });
+    }
+  }
+
+  /** The pointer went up: saves the heights when a separator was dragged, also as the size of the next indicator. */
+  endPaneDrag() {
+    const before = this.paneDrag;
+    this.paneDrag = null;
+    if (this.destroyed || !before) return;
+    const moved = resizedPanes(before, this.paneFactors());
+    if (moved) {
+      for (const [id, size] of moved.sizes) {
+        const inst = this.live.get(id)?.inst;
+        if (inst && size) inst.paneSize = size;
+      }
+      const size = moved.sizes.get(moved.dragged);
+      if (size) store.set('paneSize', size);
+      this.hooks.onChange?.(this);
+    }
+    this.layoutPanes(); // an indicator added or changed during the drag gets its height now
+    requestAnimationFrame(() => this.positionPaneLegends());
+  }
+
+  /** The size a new indicator's pane starts with: the last one dragged. */
+  newPaneSize() {
+    const size = paneSize(store.get('paneSize', null));
+    return size ? { paneSize: size } : {};
+  }
+
+  moveIndicatorPane(id, dir) {
+    const next = movePane(this.state.indicators, this.paneEntries().map((e) => e.inst.id), id, dir);
+    if (!next) return;
+    this.state.indicators = next;
+    this.buildLegend();
+    this.hooks.onChange?.(this);
+  }
+
+  /** The legend's maximize button: one indicator pane fills the chart, and the same button brings the others back. */
+  toggleMaxPane(id) {
+    this.maxPane = this.maxPane === id ? null : id;
+    this.drawings.select(null);
+    this.buildLegend();
   }
 
   fillArrays(entry, f) {
@@ -1375,7 +1476,8 @@ export class ChartView {
   }
 
   addScript(scriptId) {
-    const inst = { id: uid(), type: 'script', scriptId, params: {} };
+    const inst = { id: uid(), type: 'script', scriptId, params: {}, ...this.newPaneSize() };
+    this.maxPane = null;
     this.state.indicators.push(inst);
     this.addScriptEntry(inst).justAdded = true; // a strategy becomes the one on the chart (applyScriptResult)
     this.buildLegend();
@@ -1814,7 +1916,8 @@ export class ChartView {
     const def = INDICATORS[type];
     const list = this.state.indicators;
     if (type === 'volume' && list.some((i) => i.type === 'volume')) return false;
-    const inst = { id: uid(), type, params: defaultParams(type), colors: {} };
+    const inst = { id: uid(), type, params: defaultParams(type), colors: {}, ...(def.overlay ? {} : this.newPaneSize()) };
+    if (!def.overlay) this.maxPane = null; // a new pane has to be seen
     for (const plot of def.plots) {
       if (plot.color !== 'auto') continue;
       const used = new Set(list.flatMap((i) => Object.values(i.colors || {})));
@@ -1866,6 +1969,7 @@ export class ChartView {
     if (this.state.activeStrategy === id) this.state.activeStrategy = null; // the last one left takes its place
     this.applyStrategyFocus();
     if (settings.view === this) closeSettings();
+    if (this.maxPane === id) this.maxPane = null;
     this.buildLegend();
     this.hooks.onChange?.(this);
   }
@@ -2981,6 +3085,10 @@ export class ChartView {
   }
 
   buildLegend() {
+    this.layoutPanes();
+    const panes = this.paneEntries().map((e) => e.inst.id);
+    const max = panes.includes(this.maxPane) ? this.maxPane : null;
+    const paneBtn = (act, key, icon, off = false) => `<button data-act="${act}" title="${t(key)}" aria-label="${t(key)}"${off ? ' disabled' : ''}>${icon}</button>`;
     const overlayBox = this.q('.lg-ind');
     const paneBox = this.q('.pane-legends');
     overlayBox.innerHTML = '';
@@ -3006,6 +3114,9 @@ export class ChartView {
         <span class="lg-actions">
           <button data-act="eye" title="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-label="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-pressed="${!hidden}">${hidden ? ICON_EYE_OFF : ICON_EYE}</button>
           ${entry.script ? `<button data-act="code" title="${t('chart.editScript')}" aria-label="${t('chart.editScript')}">${ICON_CODE}</button>` : ''}
+          ${panes.length > 1 && !max && panes.includes(entry.inst.id) ? paneBtn('pane-up', 'chart.paneUp', ICON_PANE_UP, panes[0] === entry.inst.id)
+    + paneBtn('pane-down', 'chart.paneDown', ICON_PANE_DOWN, panes.at(-1) === entry.inst.id) : ''}
+          ${panes.includes(entry.inst.id) ? paneBtn('pane-max', max ? 'chart.paneRestore' : 'chart.paneMax', max ? ICON_PANE_RESTORE : ICON_PANE_MAX) : ''}
           <button data-act="settings" title="${t('common.settings')}" aria-label="${t('common.settings')}">${ICON_GEAR}</button>
           <button data-act="remove" title="${t('common.remove')}" aria-label="${t('common.remove')}">${ICON_X}</button>
         </span>`;
@@ -3016,6 +3127,7 @@ export class ChartView {
       } else {
         const wrap = document.createElement('div');
         wrap.className = 'pane-legend';
+        wrap.hidden = !!max && entry.inst.id !== max; // folded away while another pane is maximized
         wrap.append(row);
         paneBox.append(wrap);
         entry.paneLegend = wrap;
