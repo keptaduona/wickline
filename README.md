@@ -277,7 +277,9 @@ The desktop app keeps it in its own data folder. With `npm start` it goes to `~/
 
 Wickline can serve a local, read-only MCP server so AI agents (Claude Code, Codex, OpenCode, …) can read your open charts and query market data. It is **off by default**: turn it on under ⚙ → **Local MCP server**, or start with `WICKLINE_MCP=1 npm start`. It listens on loopback only and uses a fresh token on every launch, kept in the `0600` discovery file `mcp.json` next to your data.
 
-Point an MCP client at the stdio launcher, which finds the running app by itself:
+In the desktop app, **Copy setup** (under the switch) puts the ready entry for your agent's MCP settings on the clipboard. The installed app needs nothing else; the Windows portable and the Linux AppImage need [Node.js](https://nodejs.org) to run the launcher.
+
+From a source checkout, point the client at the stdio launcher, which finds the running app by itself:
 
 ```json
 {

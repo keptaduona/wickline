@@ -27,6 +27,13 @@ export async function setMcpEnabled(enabled) {
   return j?.enabled === true;
 }
 
+/** The entry for an MCP client's settings file, as text ready to paste; null when the server has none. */
+export async function mcpSetupText() {
+  const r = await fetch(apiUrl('api/mcp/setup'), { headers: HEADERS });
+  const j = r.ok ? await r.json().catch(() => null) : null;
+  return j?.setup ? JSON.stringify(j.setup, null, 2) : null;
+}
+
 function pickView(views, activeView, pane) {
   if (Number.isInteger(pane)) {
     const v = views[pane];

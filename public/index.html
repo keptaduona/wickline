@@ -491,7 +491,8 @@
         <div id="set-mcp" class="set-mcp" hidden>
           <div class="set-sec" data-i18n="app.mcp.title">Local MCP server</div>
           <label class="set-check"><input type="checkbox" id="set-mcp-on"><span data-i18n="app.mcp.enable">Allow local AI agents to read open charts and market data (read-only, localhost only)</span></label>
-          <p class="form-note" data-i18n-html="app.mcp.note">Off by default. Connect stdio agents with <code>npm run mcp</code> or <code>node mcp.mjs</code>.</p>
+          <p class="form-note" data-i18n-html="app.mcp.note">Off by default. <b>Copy setup</b> gives the entry to paste into your agent's MCP settings (Claude Code, Codex, OpenCode and others). Wickline has to be running.</p>
+          <p class="form-note set-alpaca-row"><span class="spacer"></span><button type="button" id="set-mcp-copy" class="btn-ghost" data-i18n="app.mcp.copy" hidden>Copy setup</button></p>
         </div>
         <!-- Only on a static website (no server): the desktop app and `npm start` need no key. -->
         <div id="set-static" class="set-static" hidden>

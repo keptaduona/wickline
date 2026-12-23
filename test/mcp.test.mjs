@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { applyMarketLimit, discoverServer, isAllowedOrigin, isLoopbackAddress, isLoopbackHost, MCP_PROTOCOL_VERSION, TOOLS } from '../lib/mcp.mjs';
+import { applyMarketLimit, clientSetup, discoverServer, isAllowedOrigin, isLoopbackAddress, isLoopbackHost, MCP_PROTOCOL_VERSION, TOOLS } from '../lib/mcp.mjs';
 import { createMcpBridge, handleUiRpc } from '../public/js/mcp-bridge.js';
 import { startServer } from '../server.mjs';
 
@@ -416,6 +416,38 @@ test('MCP is off by default and toggles on/off live through /api/mcp/settings', 
     if (started) await new Promise((r) => started.server.close(r));
     if (prevEnv === undefined) delete process.env.WICKLINE_MCP;
     else process.env.WICKLINE_MCP = prevEnv;
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Copy setup: a launcher copied out of the app reaches the running server', async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'wickline-mcp-setup-test-'));
+  const { server, port, mcp } = await startServer({ port: 0, host: '127.0.0.1', dataDir: tmpDir, mcp: true });
+  try {
+    const url = `http://127.0.0.1:${port}/api/mcp/setup`;
+    assert.equal((await fetch(url)).status, 403, 'only the app\'s own page may ask');
+    const source = (await (await fetch(url, { headers: { 'X-Wickline': '1' } })).json()).setup.mcpServers.wickline;
+    assert.deepEqual(source, { command: 'node', args: [path.join(ROOT, 'mcp.mjs')], env: { WICKLINE_DATA_DIR: tmpDir } });
+    assert.ok(!JSON.stringify(source).includes(mcp.token), 'the token stays out of it');
+
+    const portable = clientSetup(tmpDir, { electron: true, execPath: 'C:\\Temp\\x\\Wickline.exe', env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Wickline.exe' } }).mcpServers.wickline;
+    assert.equal(portable.command, 'node');
+    assert.equal(portable.env.ELECTRON_RUN_AS_NODE, undefined);
+    const installed = clientSetup(tmpDir, { electron: true, execPath: process.execPath, env: {} }).mcpServers.wickline;
+    assert.equal(installed.command, process.execPath);
+    assert.equal(installed.env.ELECTRON_RUN_AS_NODE, '1');
+    assert.equal(installed.args[0], path.join(tmpDir, 'mcp', 'mcp.mjs'));
+
+    const child = spawn(installed.command, installed.args, { env: { ...process.env, WICKLINE_MCP_FILE: '', ...installed.env }, stdio: ['pipe', 'pipe', 'inherit'] });
+    try {
+      const line = new Promise((resolve) => { child.stdout.once('data', (d) => resolve(String(d))); });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'get_workspace', arguments: {} } })}\n`);
+      const reply = JSON.parse(await line);
+      assert.equal(reply.id, 7);
+      assert.match(reply.result.content[0].text, /No open Wickline UI tab/, 'it reached this server, which has no page open');
+    } finally { child.kill(); }
+  } finally {
+    await new Promise((r) => server.close(r));
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });

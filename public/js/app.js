@@ -50,13 +50,13 @@ import { chosenZone, utcSuffix } from './time-display.js';
 import { tdCheckKey } from './twelvedata.js';
 import { checkForUpdate } from './update.js';
 import { initHistoryUI, openHistorySettings } from './history-ui.js';
-import { createMcpBridge, mcpEnabled, setMcpEnabled } from './mcp-bridge.js';
+import { createMcpBridge, mcpEnabled, setMcpEnabled, mcpSetupText } from './mcp-bridge.js';
 import { Screener } from './screener.js';
 import { NewsPanel } from './news.js';
 import { TradingPanel } from './trading.js';
 import { HeatmapPanel, groupName as sectorName } from './heatmap.js';
 import { OptionsPanel } from './options.js';
-import { $, esc, store, formatNumber, smartDecimals, fixed } from './util.js';
+import { $, esc, store, formatNumber, smartDecimals, fixed, copyText } from './util.js';
 import { initThemedSelects } from './themed-select.js';
 import { drawingKeyAction } from './key-actions.js';
 import { t, lang, locale, applyI18n, LANGUAGES, savedLang, setLang } from './i18n.js';
@@ -689,7 +689,7 @@ window.addEventListener('wickline:alpaca', () => {
 function openSettings() {
   openHistorySettings(); // downloaded history: only with the app's own server
   $('#set-mcp').hidden = !hasMcp(); // local MCP server: only with the app's own server
-  if (hasMcp()) mcpEnabled().then((on) => { $('#set-mcp-on').checked = on; });
+  if (hasMcp()) mcpEnabled().then((on) => { $('#set-mcp-on').checked = on; $('#set-mcp-copy').hidden = !on; });
   $('#set-lang').value = savedLang() ?? '';
   const tz = $('#set-tz');
   tz.value = settings.chartTimeZone;
@@ -2095,8 +2095,13 @@ $('#set-mcp-on').addEventListener('change', async (e) => {
   try {
     const on = await setMcpEnabled(want);
     e.target.checked = on;
+    $('#set-mcp-copy').hidden = !on;
     mcpBridge?.setEnabled(on);
   } catch {
     e.target.checked = !want;
   }
+});
+$('#set-mcp-copy').addEventListener('click', async (e) => {
+  const text = await mcpSetupText().catch(() => null);
+  toast(t(text && await copyText(text, e.target) ? 'app.mcp.copied' : 'app.mcp.copyFail'));
 });
