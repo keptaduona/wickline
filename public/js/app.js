@@ -9,6 +9,7 @@ import { ScaleMenu } from './scale-menu.js';
 import { INDICATORS, CATEGORIES, categoryLabel } from './indicators.js';
 import {
   ChartView, normalizeChartState, cloneChartState, closeSettings, settingsOpen, CHART_TYPES, templates,
+  setSessionShade,
 } from './chart-view.js';
 import { indicatorTemplateOf, indicatorsFromTemplate, layoutSnapshot } from './templates.js';
 import { savedListHtml, bindSavedList } from './saved-list.js';
@@ -986,8 +987,11 @@ function renderAppearance() {
   $('#appear-reset').hidden = !custom;
   const p = palette(mode);
   let group = '';
+  const shade = store.get('sessionShade', false);
   $('#appear-fields').innerHTML = FIELDS.map((f) => {
-    const head = f.group !== group ? `<div class="appear-group">${esc((group = f.group))}</div>` : '';
+    let head = f.group !== group ? `<div class="appear-group">${esc((group = f.group))}</div>` : '';
+    if (f.key === 'preMarket') head += `<label class="appear-check"><input type="checkbox" id="appear-shade"${shade ? ' checked' : ''}><span>${esc(t('theme.sessionShade'))}</span></label>`;
+    if (f.session && !shade) return head;
     return `${head}<label class="appear-field"><input type="color" data-key="${f.key}" value="${p[f.key]}"><span>${esc(f.label)}</span>
       <code>${p[f.key]}</code></label>`;
   }).join('');
@@ -1008,9 +1012,15 @@ $('#appear-fields').addEventListener('input', (e) => {
   setColor(key, e.target.value, { live: true }); // charts follow a moment after the picker stops moving
   e.target.parentElement.querySelector('code').textContent = e.target.value.toUpperCase();
 });
-$('#appear-fields').addEventListener('change', () => renderAppearance());
+$('#appear-fields').addEventListener('change', (e) => {
+  const shade = e.target.id === 'appear-shade';
+  if (shade) { store.set('sessionShade', e.target.checked); setSessionShade(e.target.checked); }
+  renderAppearance();
+  if (shade) $('#appear-shade').focus();
+});
 $('#appear-mode-switch').addEventListener('click', () => applyTheme(currentMode() === 'light' ? 'dark' : 'light'));
 $('#appear-reset').addEventListener('click', () => { resetColors(); renderAppearance(); });
+setSessionShade(store.get('sessionShade', false));
 applyAppearance();
 
 // Layout picker

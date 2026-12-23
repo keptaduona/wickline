@@ -132,6 +132,7 @@ export const EXPORTED = Object.freeze({
   'wickline.futureBars': (v) => (Number.isFinite(v) && v >= 0 && v <= 500 ? v : BAD),
   'wickline.extHours': bool,
   'wickline.overnight': bool,
+  'wickline.sessionShade': bool,
 });
 const cleanDrawings = listOf(drawing);
 

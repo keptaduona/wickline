@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'インターフェース',
   'theme.group.chart': 'チャート',
   'theme.group.candles': 'ローソク足',
+  'theme.sessionShade': '米国株チャートのプレマーケットとアフターマーケットに背景色を付ける',
   'theme.field.accent': 'アクセント',
   'theme.field.bg': '背景',
   'theme.field.panel': 'パネルとツールバー',

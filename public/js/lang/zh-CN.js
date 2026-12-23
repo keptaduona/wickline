@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': '界面',
   'theme.group.chart': '图表',
   'theme.group.candles': 'K线',
+  'theme.sessionShade': '在美股图表上为盘前和盘后时段着色',
   'theme.field.accent': '强调色',
   'theme.field.bg': '背景',
   'theme.field.panel': '面板和工具栏',

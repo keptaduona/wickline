@@ -450,6 +450,7 @@ export default {
   'theme.group.interface': 'Interface',
   'theme.group.chart': 'Chart',
   'theme.group.candles': 'Candles',
+  'theme.sessionShade': 'Shade pre-market and after hours on US stock charts',
   'theme.field.accent': 'Accent',
   'theme.field.bg': 'Background',
   'theme.field.panel': 'Panels and toolbars',

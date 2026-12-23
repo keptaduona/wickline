@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': '인터페이스',
   'theme.group.chart': '차트',
   'theme.group.candles': '캔들',
+  'theme.sessionShade': '미국 주식 차트의 프리마켓과 애프터마켓에 배경색 표시',
   'theme.field.accent': '강조색',
   'theme.field.bg': '배경',
   'theme.field.panel': '패널 및 툴바',

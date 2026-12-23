@@ -102,7 +102,7 @@ A free, open-source charting platform.
   - A bar-close countdown.
   - Light and dark themes, with five presets (Crimson, Ember, Dusk, Signal, Ink).
   - **Every color is yours to pick:** accent, background, panels, text, chart background, grid, crosshair, up/down candles, wicks and line charts. Open the palette button in the header.
-- **Extended hours:** on intraday stock charts, pre-market and after-hours trades build candles too, with full history (the **Ext** button turns it off). Overnight trades (20:00–04:00 New York time) have no free candle history, so they show as an "Overnight" price line, as do all extended-hours trades on daily and longer charts. With an Alpaca key, the **24/5** button (off by default) shows the overnight session as candles too: its history comes from Alpaca's overnight bars (15 minutes delayed, like the rest of the free plan), the newest minutes from live trades.
+- **Extended hours:** on intraday stock charts, pre-market and after-hours trades build candles too, with full history (the **Ext** button turns it off). Overnight trades (20:00–04:00 New York time) have no free candle history, so they show as an "Overnight" price line, as do all extended-hours trades on daily and longer charts. With an Alpaca key, the **24/5** button (off by default) shows the overnight session as candles too: its history comes from Alpaca's overnight bars (15 minutes delayed, like the rest of the free plan), the newest minutes from live trades. Under **Theme and colors**, a checkbox gives pre-market and after hours their own background colors on US stock charts (off by default).
 
 **Indicators**
 - **100 built in, by category:**

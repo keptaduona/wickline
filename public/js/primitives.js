@@ -6,6 +6,48 @@ import { multiEnd } from './timeframes.js';
 const DAY = 86400;
 
 /**
+ * Colors the background behind some bars from top to bottom, under the grid, the volume and the candles.
+ * get() returns { bars, colorAt(bar) }, or null when nothing is shaded; bars are aligned with the chart's
+ * (logical index = bar index).
+ */
+export class BarShade {
+  constructor(get) {
+    this.get = get;
+    this.chart = null;
+    this._request = null;
+    this._views = [{ zOrder: () => 'bottom', renderer: () => ({ draw: (t) => this.draw(t) }) }];
+  }
+
+  attached({ chart, requestUpdate }) { this.chart = chart; this._request = requestUpdate; }
+  detached() { this.chart = null; this._request = null; }
+  updateAllViews() {}
+  paneViews() { return this._views; }
+  refresh() { this._request?.(); }
+
+  draw(target) {
+    const shade = this.chart && this.get();
+    const ts = this.chart?.timeScale();
+    const range = shade && ts.getVisibleLogicalRange();
+    if (!range || !shade.bars.length) return;
+    const from = Math.max(0, Math.floor(range.from) - 1);
+    const to = Math.min(shade.bars.length - 1, Math.ceil(range.to) + 1);
+    const x0 = ts.logicalToCoordinate(0), x1 = ts.logicalToCoordinate(1);
+    if (x0 == null || x1 == null) return;
+    const step = x1 - x0;
+    target.useBitmapCoordinateSpace(({ context: ctx, bitmapSize, horizontalPixelRatio: ratio }) => {
+      const edge = (i) => Math.round((x0 + (i - 0.5) * step) * ratio); // between bar i - 1 and bar i
+      for (let i = from; i <= to;) {
+        const color = shade.colorAt(shade.bars[i]);
+        let end = i + 1;
+        while (end <= to && shade.colorAt(shade.bars[end]) === color) end++;
+        if (color) { ctx.fillStyle = color; ctx.fillRect(edge(i), 0, edge(end) - edge(i), bitmapSize.height); }
+        i = end;
+      }
+    });
+  }
+}
+
+/**
  * Shades the area between two value arrays (e.g. Bollinger upper/lower, Ichimoku cloud).
  * getArrays() returns { a, b } aligned with the chart's bars (logical index = bar index).
  * fill: { color } or { colors: [whenAAboveB, whenBAboveA] }.

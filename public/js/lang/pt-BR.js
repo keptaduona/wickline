@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'Interface',
   'theme.group.chart': 'Gráfico',
   'theme.group.candles': 'Candles',
+  'theme.sessionShade': 'Sombrear pré-mercado e after-hours nos gráficos de ações dos EUA',
   'theme.field.accent': 'Destaque',
   'theme.field.bg': 'Fundo',
   'theme.field.panel': 'Painéis e barras de ferramentas',

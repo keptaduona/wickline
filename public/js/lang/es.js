@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'Interfaz',
   'theme.group.chart': 'Gráfico',
   'theme.group.candles': 'Velas',
+  'theme.sessionShade': 'Sombrear premercado y posmercado en gráficos de acciones de EE. UU.',
   'theme.field.accent': 'Acento',
   'theme.field.bg': 'Fondo',
   'theme.field.panel': 'Paneles y barras de herramientas',

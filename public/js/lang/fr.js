@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'Interface',
   'theme.group.chart': 'Graphique',
   'theme.group.candles': 'Bougies',
+  'theme.sessionShade': 'Ombrer la pré-ouverture et l’après clôture sur les actions américaines',
   'theme.field.accent': 'Accent',
   'theme.field.bg': 'Arrière-plan',
   'theme.field.panel': 'Panneaux et barres d’outils',

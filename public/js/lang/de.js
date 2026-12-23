@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'Oberfläche',
   'theme.group.chart': 'Chart',
   'theme.group.candles': 'Kerzen',
+  'theme.sessionShade': 'Vor- und Nachbörse in US-Aktiencharts einfärben',
   'theme.field.accent': 'Akzent',
   'theme.field.bg': 'Hintergrund',
   'theme.field.panel': 'Leisten und Werkzeugleisten',

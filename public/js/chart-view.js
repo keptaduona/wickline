@@ -17,7 +17,8 @@ import { closeAvwapPanel, openAvwapPanel, avwapPanelId } from './avwap-panel.js'
 import { closeVpPanel, openVpPanel, vpPanelId } from './vp-panel.js';
 import { closePointEditor, editablePoints, openPointEditor, pointEditorId, refreshPointEditor } from './point-editor.js';
 import { STROKE_STYLES, STROKE_TOOLS, STROKE_WIDTH, clampWidth, strokeOf } from './stroke.js';
-import { BandFill, Countdown, TradeLines } from './primitives.js';
+import { BandFill, BarShade, Countdown, TradeLines } from './primitives.js';
+import { extendedPart } from './us-session.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
 import { LIMITS, coerceParams, normalizeColorInput, safeColor, validInputKey } from './script-sanitize.js';
@@ -158,6 +159,12 @@ export function setChartPalette(mode, chart, candles) {
   const changed = JSON.stringify(candles) !== JSON.stringify(CANDLES);
   CANDLES = { ...candles };
   for (const v of VIEWS) v.restyle(changed);
+}
+
+let sessionShade = false; // pre-market and after-hours have their own background (Theme and colors)
+export function setSessionShade(on) {
+  sessionShade = !!on;
+  for (const v of VIEWS) v.shade.refresh();
 }
 
 // Re-run scripts on every chart when a script is saved or deleted.
@@ -539,6 +546,7 @@ export class ChartView {
       styleFor: (tool) => templates.defaultStyle(tool),
     });
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
+    this.shade = new BarShade(() => this.sessionShading());
     // The future's time points: a series with no values on a hidden scale of its own, so only the
     // time scale sees them (labels, crosshair, drawings). this.bars never holds them (syncFuture).
     this.future = [];
@@ -1100,6 +1108,7 @@ export class ChartView {
     }
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
+    this.main.attachPrimitive(this.shade);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1108,6 +1117,14 @@ export class ChartView {
     this.applyPaperLines();
     this.paperMarkers = null;
     this.applyPaperMarkers();
+  }
+
+  /** What BarShade colors: the pre-market and after-hours bars of a US stock or ETF on an intraday chart. */
+  sessionShading() {
+    const m = this.meta;
+    if (!sessionShade || this.tf.daily || m?.exchangeTz !== 'America/New_York' || !['EQUITY', 'ETF'].includes(m.type)) return null;
+    const { preMarket, afterHours } = THEMES[currentTheme];
+    return { bars: this.bars, colorAt: (b) => { const part = extendedPart(b.time); return part && (part === 'pre' ? preMarket : afterHours); } };
   }
 
   baselinePrice() {
@@ -1666,6 +1683,7 @@ export class ChartView {
         this.clearFuture(); // set again by renderAll, after the new main series has the bars
         this.main.detachPrimitive(this.drawings);
         this.main.detachPrimitive(this.countdown);
+        this.main.detachPrimitive(this.shade);
         this.alertLines = []; this.extLine = null;
         try { this.chart.removeSeries(this.main); } catch { /* gone */ }
         this.main = null;

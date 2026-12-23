@@ -448,6 +448,7 @@ export default {
   'theme.group.interface': 'Interfaccia',
   'theme.group.chart': 'Grafico',
   'theme.group.candles': 'Candele',
+  'theme.sessionShade': 'Ombreggia pre-market e after hours nei grafici delle azioni USA',
   'theme.field.accent': 'Accento',
   'theme.field.bg': 'Sfondo',
   'theme.field.panel': 'Pannelli e barre',
