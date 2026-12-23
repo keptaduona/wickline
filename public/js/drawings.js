@@ -5,7 +5,8 @@
 import { t } from './i18n.js';
 import { fixed, store as settings } from './util.js';
 import { STROKE_TOOLS, strokeOf } from './stroke.js';
-import { activeLevels, fibOf, labelText, levelPrice } from './fib.js';
+import { activeLevels, extensionPrice, fibOf, isFib, labelText, levelPrice } from './fib.js';
+import { PENCIL, smoothStroke, strokeExtent, thinStroke } from './pencil.js';
 import { LABEL_TOOLS, labelPosDefault } from './point-editor.js';
 import { measurementStats, measurementText } from './measurement.js';
 import { avwapOf } from './avwap-settings.js';
@@ -27,6 +28,9 @@ export const TOOLS = {
   text: { label: t('draw.tool.text'), points: 1, color: '#D9D5CD' },
   priceNote: { label: t('draw.tool.priceNote'), points: 2, color: '#D9D5CD' },
   fib: { label: t('draw.tool.fib'), points: 2, color: '#8E8A82' },
+  fibext: { label: t('draw.tool.fibext'), points: 3, color: '#8E8A82' },
+  fibchannel: { label: t('draw.tool.fibchannel'), points: 3, color: '#8E8A82' },
+  pencil: { label: t('draw.tool.pencil'), points: 0, color: '#4FA3F7' }, // drawn by dragging: beginStroke
   measure: { label: t('draw.tool.measure'), points: 2, color: '#4FA3F7' },
   long: { label: t('draw.tool.long'), points: 2, color: '#34B886' },
   short: { label: t('draw.tool.short'), points: 2, color: '#EC5246' },
@@ -88,7 +92,7 @@ export const MAGNET_MODES = ['off', 'weak', 'strong'];
 const MAGNET_PX = 14;
 
 /** Two-point line tools: holding Shift while placing or dragging one makes it horizontal (0°). */
-const LINE_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel']);
+const LINE_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel', 'fibchannel']);
 
 export const DRAW_COLORS = ['#4FA3F7', '#00BCD4', '#34B886', '#FFEB3B', '#FF9800', '#EC5246', '#E040FB', '#D9D5CD', '#000000'];
 
@@ -708,6 +712,83 @@ export class DrawingLayer {
     return true;
   }
 
+  // --- the pencil (#100): one stroke per press, saved as [time, price] pairs in `pts` -----------
+  // p1 and p2 are its ends, so code that reads any drawing's points finds them. The tool stays on after
+  // a stroke: a word or a sketch takes several.
+  /** The logical index at x, with the part between two bars (coordinateToLogical gives whole ones). */
+  _logicalAt(x) {
+    const ts = this.chart.timeScale(), k = ts.coordinateToLogical(x);
+    if (k == null) return null;
+    const a = ts.logicalToCoordinate(k), b = ts.logicalToCoordinate(k + 1);
+    return a == null || b == null || b === a ? k : k + (x - a) / (b - a);
+  }
+
+  /** [time, price] under (x, y), to a fraction of a bar and of a second. */
+  _strokePoint(x, y) {
+    const l = this._logicalAt(x), price = this.series.coordinateToPrice(y);
+    if (l == null || price == null) return null;
+    const i = Math.floor(l), a = this.timeFromLogical(i), b = this.timeFromLogical(i + 1);
+    const k = this.tfSec >= 3600 ? 1 : this.tfSec >= 60 ? 10 : 1000;
+    return [Math.round((a + (l - i) * (b - a)) * k) / k, Number(price.toPrecision(9))];
+  }
+
+  /** A stroke's points in pixels, without the ones that have no place on the chart. */
+  _strokeXY(pts) {
+    return pts.map(([time, price]) => [this._x(time), this._y(price)]).filter(([x, y]) => x != null && y != null);
+  }
+
+  _setStroke(d, pts) {
+    d.pts = pts;
+    d.p1 = { time: pts[0][0], price: pts[0][1] };
+    d.p2 = { time: pts.at(-1)[0], price: pts.at(-1)[1] };
+  }
+
+  beginStroke(x, y) {
+    if (this.tool !== 'pencil' || this.erasing || this.measuring || !this.series || !this.chart || !this.bars.length) return false;
+    const pt = this._strokePoint(x, y);
+    if (!pt) return false;
+    this.pending = { id: crypto.randomUUID(), type: 'pencil', color: TOOLS.pencil.color, ...this._startStyle() };
+    this._setStroke(this.pending, [pt]);
+    this._strokeAt = [x, y];
+    this.onHistoryChange?.();
+    this._request?.();
+    return true;
+  }
+
+  strokeTo(x, y) {
+    const d = this.pending;
+    if (d?.type !== 'pencil' || Math.hypot(x - this._strokeAt[0], y - this._strokeAt[1]) < PENCIL.step) return;
+    const pt = this._strokePoint(x, y);
+    if (!pt) return;
+    this._strokeAt = [x, y];
+    this._setStroke(d, [...d.pts, pt]);
+    this._request?.();
+  }
+
+  /** Saves the stroke, smoothed and thinned. A press without a move draws nothing. */
+  endStroke() {
+    const d = this.pending;
+    if (d?.type !== 'pencil') return false;
+    this.pending = null;
+    const xy = smoothStroke(this._strokeXY(d.pts));
+    const pts = xy.length > 1 && strokeExtent(xy) >= PENCIL.minSize
+      ? thinStroke(xy).map((i) => this._strokePoint(xy[i][0], xy[i][1])).filter(Boolean) : [];
+    if (pts.length < 2) { this._changed(false); return false; }
+    this._setStroke(d, pts);
+    this.items.push(d);
+    this._changed(true);
+    return true;
+  }
+
+  /** A stroke moves in pixels: on a log scale adding a price difference would bend it. */
+  _moveStroke(item, orig, dx, dy) {
+    const pts = orig.pts.map(([time, price]) => {
+      const x = this._x(time), y = this._y(price);
+      return x == null || y == null ? null : this._strokePoint(x + dx, y + dy);
+    });
+    if (pts.every(Boolean)) this._setStroke(item, pts);
+  }
+
   // --- creating drawings ----------------------------------------------------------
   /** Returns true when the click was used by the drawing layer. */
   handleClick(param) {
@@ -718,6 +799,7 @@ export class DrawingLayer {
       this.select(hit);
       return !!hit;
     }
+    if (this.tool === 'pencil') return true; // its strokes are made by the press and the drag
     if (!param.point) return false;
     const pt = this._point(param.point.x, param.point.y, true, true);
     if (!pt) return false;
@@ -736,19 +818,19 @@ export class DrawingLayer {
     }
     if (!this.pending) {
       this.pending = { id: crypto.randomUUID(), type: this.tool, p1: p, p2: { ...p }, color: spec.color, ...this._startStyle(), step: 1 };
-      if (this.tool === 'channel') this.pending.p3 = { ...p };
+      if (spec.points === 3) this.pending.p3 = { ...p };
       this.onHistoryChange?.();
       this._request?.();
       return true;
     }
-    if (this.pending.type === 'channel' && this.pending.step === 1) {
-      this.pending.p2 = this._flat('channel', this.pending.p1, p, shift);
+    if (spec.points === 3 && this.pending.step === 1) {
+      this.pending.p2 = this._flat(this.pending.type, this.pending.p1, p, shift);
       this.pending.p3 = { ...this.pending.p2 };
       this.pending.step = 2;
       this._request?.();
       return true;
     }
-    if (this.pending.type === 'channel') this.pending.p3 = p;
+    if (spec.points === 3) this.pending.p3 = p;
     else this.pending.p2 = this._flat(this.pending.type, this.pending.p1, p, shift);
     const item = this.pending;
     delete item.step;
@@ -770,14 +852,14 @@ export class DrawingLayer {
     if (!param.point) { this._setHint(null); return; }
     this._lastXY = { x: param.point.x, y: param.point.y };
     if (this.drag) return; // dragMove owns the pointer while a drawing is being dragged
-    if (!this.pending && this.tool === 'cursor') { this._setHint(null); return; }
+    if (this.tool === 'pencil' || (!this.pending && this.tool === 'cursor')) { this._setHint(null); return; }
     const pt = this._point(param.point.x, param.point.y, true, true);
     if (!pt) return;
     const shift = param.sourceEvent ? !!param.sourceEvent.shiftKey : this.shift;
     const p = { time: pt.time, price: pt.price };
     let end = p;
     if (this.pending) {
-      if (this.pending.type === 'channel' && this.pending.step === 2) this.pending.p3 = p;
+      if (TOOLS[this.pending.type].points === 3 && this.pending.step === 2) this.pending.p3 = p;
       else end = this.pending.p2 = this._flat(this.pending.type, this.pending.p1, p, shift);
     }
     this._setHint(pt.snapped && end.price === pt.price ? { time: end.time, price: end.price } : null);
@@ -807,6 +889,17 @@ export class DrawingLayer {
           ['p3', (x1 + this._x(d.p2.time)) / 2, this._y((d.p1.price + d.p2.price) / 2 + off)]);
         break;
       }
+      case 'pencil': break; // moved as a whole
+      case 'fibchannel': { // like the channel's: on the middle of the line through the third point
+        const g = d.step === 1 ? null : this._fibChannelBase(d);
+        pts.push(['p1', x1, y1], ['p2', this._x(d.p2.time), this._y(d.p2.price)]);
+        if (g) pts.push(['p3', (g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2 + g.off]);
+        break;
+      }
+      case 'fibext':
+        pts.push(['p1', x1, y1], ['p2', this._x(d.p2.time), this._y(d.p2.price)]);
+        if (d.step !== 1) pts.push(['p3', this._x(d.p3.time), this._y(d.p3.price)]);
+        break;
       default: pts.push(['p1', x1, y1], ['p2', this._x(d.p2.time), this._y(d.p2.price)]);
     }
     return pts.filter(([, x, y]) => x != null && y != null);
@@ -844,7 +937,8 @@ export class DrawingLayer {
     const pt = this._point(x, y, false, d.handle !== 'body');
     if (!pt) return;
     const { item, orig } = d;
-    if (d.handle === 'body') {
+    if (item.type === 'pencil') this._moveStroke(item, orig, x - d.x0, y - d.y0);
+    else if (d.handle === 'body') {
       const dl = Math.round(pt.logical - d.start.logical);
       const dp = pt.price - d.start.price;
       for (const k of POINT_KEYS) {
@@ -869,7 +963,7 @@ export class DrawingLayer {
     this.drag = null;
     this._setHint(null);
     if (!moved) {
-      for (const k of POINT_KEYS) { if (orig[k]) item[k] = orig[k]; } // never moved: nothing to save, redo stays
+      for (const k of [...POINT_KEYS, 'pts']) { if (orig[k]) item[k] = orig[k]; } // never moved: nothing to save, redo stays
       this._changed(false);
     } else this._changed(true);
     this.onSelect?.(this.selected);
@@ -908,6 +1002,12 @@ export class DrawingLayer {
         if (x >= left - HIT_PX && x <= right + HIT_PX && dist <= HIT_PX && dist < best) best = dist;
       }
       return best <= HIT_PX ? best : null;
+    }
+    if (d.type === 'pencil') {
+      const xy = this._strokeXY(d.pts);
+      let m = Infinity;
+      for (let i = 1; i < xy.length; i++) m = Math.min(m, distToSegment(x, y, xy[i - 1][0], xy[i - 1][1], xy[i][0], xy[i][1]));
+      return m;
     }
     const x1 = this._x(d.p1.time), y1 = this._y(d.p1.price);
     const x2 = this._x(d.p2.time), y2 = this._y(d.p2.price);
@@ -968,12 +1068,17 @@ export class DrawingLayer {
         const yl1 = y1 + (y2 - y1) * t, yl2 = ya + (yb - ya) * t;
         return y >= Math.min(yl1, yl2) - HIT_PX && y <= Math.max(yl1, yl2) + HIT_PX ? 0 : null;
       }
-      case 'fib': {
+      case 'fib': case 'fibext': {
         const g = this._fibGeometry(d, this.chart.timeScale().width());
-        if (!g || x < g.left - HIT_PX || x > g.right + HIT_PX) return null;
+        if (!g) return null;
         let m = Infinity;
-        for (const lv of g.levels) m = Math.min(m, Math.abs(y - lv.y));
+        if (x >= g.left - HIT_PX && x <= g.right + HIT_PX) for (const lv of g.levels) m = Math.min(m, Math.abs(y - lv.y));
+        for (const [a, b, c, e] of g.legs) m = Math.min(m, distToSegment(x, y, a, b, c, e));
         return m;
+      }
+      case 'fibchannel': {
+        const g = this._fibChannel(d, this.chart.timeScale().width());
+        return g ? g.lines.reduce((m, l) => Math.min(m, distToSegment(x, y, l.x1, l.y1, l.x2, l.y2)), Infinity) : null;
       }
       default: return null;
     }
@@ -1087,19 +1192,102 @@ export class DrawingLayer {
     }
   }
 
-  /** A Fib's options, the span of its lines on screen, and each enabled level with its price and y. */
+  /**
+   * A Fib's options, the span of its lines on screen, each enabled level with its price and y, and an
+   * extension's A-B-C legs. An extension's levels start at C and run as far as its longer leg.
+   */
   _fibGeometry(d, width) {
     const x1 = this._x(d.p1.time), x2 = this._x(d.p2.time);
     if (x1 == null || x2 == null) return null;
-    const cfg = fibOf(d);
+    const cfg = fibOf(d), ext = d.type === 'fibext';
+    const legs = [], levels = [];
+    let left = Math.min(x1, x2), right = Math.max(x1, x2);
+    if (ext) {
+      const x3 = this._x(d.p3.time);
+      const [y1, y2, y3] = [d.p1, d.p2, d.p3].map((p) => this._y(p.price));
+      if (x3 == null || y1 == null || y2 == null || y3 == null) return null;
+      const placing = d.step === 1; // C is not placed yet
+      if (cfg.trend || placing) legs.push([x1, y1, x2, y2]);
+      if (cfg.trend && !placing) legs.push([x2, y2, x3, y3]);
+      if (placing) return { cfg, levels, legs, left, right };
+      left = x3;
+      right = x3 + Math.max(60, Math.abs(x2 - x1), Math.abs(x3 - x2));
+    }
     const [from, to] = cfg.reverse ? [d.p2, d.p1] : [d.p1, d.p2];
-    const levels = [];
     for (const lv of activeLevels(cfg)) {
-      const price = levelPrice(from.price, to.price, lv.value, cfg.log);
+      const price = ext ? extensionPrice(d.p1.price, d.p2.price, d.p3.price, lv.value, cfg.log)
+        : levelPrice(from.price, to.price, lv.value, cfg.log);
       const y = this._y(price);
       if (y != null) levels.push({ ...lv, price, y });
     }
-    return { cfg, levels, left: cfg.extendLeft ? 0 : Math.min(x1, x2), right: cfg.extendRight ? width : Math.max(x1, x2) };
+    return { cfg, levels, legs, left: cfg.extendLeft ? 0 : left, right: cfg.extendRight ? width : right };
+  }
+
+  /** A Fib channel's base line in pixels, and how far below it (px) the line through the third point is. */
+  _fibChannelBase(d) {
+    const [x1, x2, x3] = [d.p1, d.p2, d.p3].map((p) => this._x(p.time));
+    const [y1, y2, y3] = [d.p1, d.p2, d.p3].map((p) => this._y(p.price));
+    if ([x1, x2, x3, y1, y2, y3].some((v) => v == null)) return null;
+    return { x1, y1, x2, y2, off: y3 - (x1 === x2 ? y1 : y1 + ((y2 - y1) * (x3 - x1)) / (x2 - x1)) };
+  }
+
+  /** The lines of a Fib channel: level 0 is p1-p2, level 1 runs through the third point (or the reverse). */
+  _fibChannel(d, width) {
+    const g = this._fibChannelBase(d);
+    if (!g) return null;
+    const cfg = fibOf(d);
+    let [xl, yl, xr, yr] = g.x1 <= g.x2 ? [g.x1, g.y1, g.x2, g.y2] : [g.x2, g.y2, g.x1, g.y1];
+    if (xr > xl) {
+      const slope = (yr - yl) / (xr - xl);
+      if (cfg.extendLeft && xl > 0) { yl -= slope * xl; xl = 0; }
+      if (cfg.extendRight && xr < width) { yr += slope * (width - xr); xr = width; }
+    }
+    const levels = d.step === 1 ? [{ value: 0, color: d.color }] : activeLevels(cfg);
+    const lines = levels.map((lv) => {
+      const dy = g.off * (cfg.reverse && d.step !== 1 ? 1 - lv.value : lv.value);
+      return { ...lv, x1: xl, y1: yl + dy, x2: xr, y2: yr + dy };
+    });
+    return { cfg, lines };
+  }
+
+  _drawFibChannel(ctx, d, size) {
+    const g = this._fibChannel(d, size.width);
+    if (!g) return;
+    let prev = null;
+    ctx.lineWidth = 1;
+    for (const l of g.lines) {
+      if (g.cfg.fill && prev) {
+        ctx.fillStyle = rgba(l.color, 0.1);
+        ctx.beginPath();
+        ctx.moveTo(prev.x1, prev.y1); ctx.lineTo(prev.x2, prev.y2); ctx.lineTo(l.x2, l.y2); ctx.lineTo(l.x1, l.y1);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.strokeStyle = l.color;
+      ctx.beginPath(); ctx.moveTo(l.x1, l.y1); ctx.lineTo(l.x2, l.y2); ctx.stroke();
+      const text = d.step === 1 ? '' : labelText(g.cfg, l.value, '');
+      if (text) {
+        ctx.fillStyle = l.color;
+        ctx.textAlign = g.cfg.extendLeft ? 'left' : 'right';
+        ctx.textBaseline = g.cfg.extendLeft ? 'bottom' : 'middle';
+        ctx.fillText(text, l.x1 + (g.cfg.extendLeft ? 6 : -6), l.y1 - (g.cfg.extendLeft ? 2 : 0));
+      }
+      prev = l;
+    }
+  }
+
+  _drawStroke(ctx, d, active) {
+    const xy = this._strokeXY(d.pts);
+    if (!xy.length) return;
+    const { width, dash } = strokeOf(d);
+    ctx.strokeStyle = d.color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(xy[0][0], xy[0][1]);
+    for (const [x, y] of xy.slice(1)) ctx.lineTo(x, y);
+    ctx.stroke();
+    if (active && d !== this.pending) for (const [x, y] of [xy[0], xy.at(-1)]) this._handle(ctx, x, y, d.color);
   }
 
   _label(ctx, text, x, y, bg, align = 'center', bounds = null) {
@@ -1179,6 +1367,7 @@ export class DrawingLayer {
       if (active) for (const [, hx, hy] of this._handles(d)) this._handle(ctx, hx, hy, d.color);
       return;
     }
+    if (d.type === 'pencil') { this._drawStroke(ctx, d, active); return; }
     const x1 = this._x(d.p1.time), y1 = this._y(d.p1.price);
     const x2 = this._x(d.p2.time), y2 = this._y(d.p2.price);
     if (y1 == null) return;
@@ -1355,7 +1544,8 @@ export class DrawingLayer {
         ctx.setLineDash([]);
         break;
       }
-      case 'fib': {
+      case 'fibchannel': this._drawFibChannel(ctx, d, size); break;
+      case 'fib': case 'fibext': {
         const g = this._fibGeometry(d, size.width);
         if (!g) break;
         const { cfg, left, right } = g;
@@ -1378,12 +1568,12 @@ export class DrawingLayer {
           }
           prevY = lv.y;
         }
-        if (cfg.trend) {
-          ctx.setLineDash([4, 4]);
-          ctx.strokeStyle = '#8E8A82';
-          line(x1, y1, x2, y2);
-          ctx.setLineDash([]);
-        }
+        const dashed = g.legs.length ? g.legs : cfg.trend && d.type === 'fib' ? [[x1, y1, x2, y2]] : [];
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#8E8A82';
+        ctx.lineWidth = 1;
+        for (const leg of dashed) line(...leg);
+        ctx.setLineDash([]);
         break;
       }
       case 'measure': {

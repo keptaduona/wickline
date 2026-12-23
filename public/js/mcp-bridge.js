@@ -181,7 +181,8 @@ function snapshotIndicators(ctx, params = {}) {
 function snapshotAnnotations(ctx, params = {}) {
   const { view: v, index } = pickView(ctx.getViews(), ctx.getActiveView(), params.pane);
   const symbol = v.state?.symbol || '';
-  const drawings = (v.drawings?.items || []).map((d) => ({ ...d }));
+  // A pencil stroke holds hundreds of points: the count and the two ends say enough.
+  const drawings = (v.drawings?.items || []).map(({ pts, ...d }) => (pts ? { ...d, pointCount: pts.length } : d));
   const allAlerts = ctx.getAlerts?.() || [];
   const alerts = params.allAlerts ? allAlerts : allAlerts.filter((a) => a.symbol === symbol);
   return {

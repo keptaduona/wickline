@@ -16,6 +16,7 @@ import { closeFibPanel, fibPanelId, openFibPanel } from './fib-panel.js';
 import { closeAvwapPanel, openAvwapPanel, avwapPanelId } from './avwap-panel.js';
 import { closeVpPanel, openVpPanel, vpPanelId } from './vp-panel.js';
 import { closePointEditor, editablePoints, openPointEditor, pointEditorId, refreshPointEditor } from './point-editor.js';
+import { isFib } from './fib.js';
 import { STROKE_STYLES, STROKE_TOOLS, STROKE_WIDTH, clampWidth, strokeOf } from './stroke.js';
 import { BandFill, BarShade, Countdown, TradeLines, RangeTags } from './primitives.js';
 import { extendedPart } from './us-session.js';
@@ -777,14 +778,19 @@ export class ChartView {
       if (this.alertLineHit(e)?.label) return; // a title click must not begin a co-located drawing drag
       const p = this.paneCoords(e);
       if (!p || this.replayPick) return;
-      if (this.beginPaperDrag(p, e)) return;
-      if (!this.drawings.beginDrag(p.x, p.y)) return;
+      const pencil = this.drawings.tool === 'pencil';
+      if (!pencil && this.beginPaperDrag(p, e)) return;
+      if (!(pencil ? this.drawings.beginStroke(p.x, p.y) : this.drawings.beginDrag(p.x, p.y))) return;
       this.chart.applyOptions({ handleScroll: false, handleScale: false });
-      const move = (ev) => { const q = this.paneCoords(ev, true); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); };
+      const move = (ev) => {
+        if (!pencil) { const q = this.paneCoords(ev, true); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); return; }
+        const all = ev.getCoalescedEvents?.() || []; // every position since the last frame, for a smooth line
+        for (const c of all.length ? all : [ev]) { const q = this.paneCoords(c, true); if (q) this.drawings.strokeTo(q.x, q.y); }
+      };
       const up = () => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
-        this.drawings.endDrag();
+        if (pencil) this.drawings.endStroke(); else this.drawings.endDrag();
         this.chart.applyOptions({ handleScroll: true, handleScale: true });
       };
       window.addEventListener('pointermove', move);
@@ -976,7 +982,7 @@ export class ChartView {
   /** The gear on a selected Fib: its levels and options (fib-panel.js). The Fib keeps them in `d.fib`. */
   toggleFibPanel(anchor) {
     const d = this.drawings.selected;
-    if (!d || d.type !== 'fib') return;
+    if (!d || !isFib(d.type)) return;
     if (fibPanelId() === d.id) { closeFibPanel(); return; }
     closeSettings();
     closeDrawTemplates();
@@ -1073,10 +1079,10 @@ export class ChartView {
       if (document.activeElement !== input) input.value = width;
     }
     bar.querySelector('[data-db="alert"]').hidden = !(d.type === 'hline' || d.type === 'hray');
-    bar.querySelector('.db-colors').hidden = ['fib', 'vprofile', 'long', 'short', 'measure'].includes(d.type);
+    bar.querySelector('.db-colors').hidden = isFib(d.type) || ['vprofile', 'long', 'short', 'measure'].includes(d.type);
     const labels = bar.querySelector('[data-db="labels"]');
     labels.hidden = !['long', 'short', 'avwap'].includes(d.type); // a Fib's labels are in its settings
-    bar.querySelector('[data-db="fib"]').hidden = !['fib', 'vprofile'].includes(d.type);
+    bar.querySelector('[data-db="fib"]').hidden = !isFib(d.type) && d.type !== 'vprofile';
     bar.querySelector('[data-db="avwap"]').hidden = d.type !== 'avwap';
     bar.querySelector('[data-db="edit"]').hidden = !editablePoints(d).length;
     const lock = bar.querySelector('[data-db="lock"]');

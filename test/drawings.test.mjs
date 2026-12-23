@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DrawingLayer, MAGNET_MODES, SYMBOL_SIZE, TOOLS, anchoredVwap, anchoredVwapDeviation, isSymbol } from '../public/js/drawings.js';
 import { avwapOf, AVWAP_DEFAULTS } from '../public/js/avwap-settings.js';
 import { vwapBands } from '../public/js/indicators.js';
+import { keepPoints, smoothStroke, strokeExtent, thinStroke } from '../public/js/pencil.js';
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log(`  ok ${name}`); };
@@ -1015,6 +1016,40 @@ ok('picking a drawing tool or adding a line shows hidden drawings again', () => 
   assert.deepEqual([l.pending, l.tool], [null, 'cursor'], 'a drawing being placed is dropped');
   assert.ok(l.addHorizontalLine(50));
   assert.deepEqual([l.hidden, shown], [false, 2]);
+});
+
+ok('a pencil stroke keeps its corners and drops the points between them', () => {
+  const line = Array.from({ length: 50 }, (_, i) => [i, 0]);
+  assert.deepEqual(keepPoints(line), [0, 49]);
+  const corner = [...line, ...Array.from({ length: 50 }, (_, i) => [49, i + 1])];
+  assert.deepEqual(keepPoints(corner), [0, 49, 99]);
+  assert.deepEqual(keepPoints([[1, 1]]), [0]);
+  const wild = Array.from({ length: 4000 }, (_, i) => [i, (i * 7919) % 97]);
+  assert.ok(thinStroke(wild).length <= 800, 'never more than the maximum');
+  const smooth = smoothStroke([[0, 0], [1, 1], [2, 0]]);
+  assert.deepEqual([smooth[0], smooth[2]], [[0, 0], [2, 0]], 'the ends stay');
+  assert.equal(strokeExtent([[0, 0], [3, 8]]), 8);
+});
+
+ok('the pencil draws by dragging, stays active, and its stroke moves as one', () => {
+  const l = makeLayer();
+  l.setTool('pencil');
+  assert.equal(l.beginStroke(100, 100), true);
+  for (let i = 1; i <= 40; i++) l.strokeTo(100 + i * 5, 100 + Math.round(60 * Math.sin(i / 6)));
+  l.endStroke();
+  assert.deepEqual([l.items.length, l.items[0].type, l.tool], [1, 'pencil', 'pencil']);
+  assert.ok(l.items[0].pts.length > 2 && l.items[0].pts.length < 41);
+  l.beginStroke(300, 300); l.endStroke();
+  assert.equal(l.items.length, 1, 'a press without a move draws nothing');
+  l.setTool('cursor');
+  const before = structuredClone(l.items[0].pts);
+  assert.equal(l.beginDrag(100, 100), true);
+  l.dragMove(150, 130); l.endDrag();
+  const after = l.items[0].pts;
+  assert.equal(after.length, before.length);
+  assert.ok(after.every((p, i) => p[0] - before[i][0] === 5000 && Math.abs(p[1] - before[i][1] + 3) < 1e-9));
+  l.undo();
+  assert.deepEqual(l.items[0].pts, before);
 });
 
 console.log(`drawings: ${n} checks passed`);
