@@ -96,7 +96,7 @@ A free, open-source charting platform.
   - Or type a number on the chart (45, 240, 4h, 1D) and press Enter.
 - **Display:**
   - Log or percent scale.
-  - **High and low of the visible range** (the scale button right of **Auto / Log / %** → Lines): tags at the highest and lowest price on screen. They follow as you scroll and zoom.
+  - **High and low of the visible range** (the scale button right of **Auto / Log / %** → Labels): tags at the highest and lowest price on screen. They follow as you scroll and zoom.
   - The range buttons in the bottom bar (1D to ALL) can be turned off under ⚙.
   - **Chart time** (⚙ → Chart time): the time axis, crosshair, replay clock and strategy tester in the exchange's own time (the default), your computer's, UTC, or a named zone, which the settings list shows with its distance from UTC. The status-bar clock and the panels' updated time follow it when you pick a zone; with exchange time they stay on the computer's clock. Daily and longer charts keep their session dates.
   - **Future bars** (⚙ → Future bars): empty bars right of the last candle, 10 by default (0 turns them off, up to 500). The time axis shows their dates, so you can scroll there and place drawings at future times; a drawing keeps its exact time after a reload and once that candle exists. They follow the timeframe: daily charts skip weekends for markets closed then (crypto keeps all 7 days), intraday stock charts jump from the close to the next open, and months step by calendar month. They are time labels only: indicators, scripts, alerts, backtests and downloads never see them, and a replay shows none. The setting is also the empty margin a chart opens with.
