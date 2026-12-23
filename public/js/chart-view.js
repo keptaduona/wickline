@@ -3162,7 +3162,10 @@ export class ChartView {
     this.layoutPanes();
     const panes = this.paneEntries().map((e) => e.inst.id);
     const max = panes.includes(this.maxPane) ? this.maxPane : null;
-    const paneBtn = (act, key, icon, off = false) => `<button data-act="${act}" title="${t(key)}" aria-label="${t(key)}"${off ? ' disabled' : ''}>${icon}</button>`;
+    const paneBtn = (act, key, icon) => `<button data-act="${act}" title="${t(key)}" aria-label="${t(key)}">${icon}</button>`;
+    // Only the moves that are possible: an arrow that leads nowhere would leave a blank space in the row.
+    const moveBtns = (id) => (panes.length < 2 || max || !panes.includes(id) ? '' : (panes[0] === id ? '' : paneBtn('pane-up', 'chart.paneUp', ICON_PANE_UP))
+      + (panes.at(-1) === id ? '' : paneBtn('pane-down', 'chart.paneDown', ICON_PANE_DOWN)));
     const overlayBox = this.q('.lg-ind');
     const paneBox = this.q('.pane-legends');
     overlayBox.innerHTML = '';
@@ -3186,11 +3189,11 @@ export class ChartView {
       row.innerHTML = `<span class="lg-name">${esc(this.entryLabel(entry))}</span>
         <span class="lg-vals">${entry.error ? `<span class="lg-err">⚠ ${esc(entry.error)}</span>` : ''}</span>
         <span class="lg-actions">
+          ${max === entry.inst.id ? paneBtn('pane-max', 'chart.paneRestore', ICON_PANE_RESTORE) : ''}
           <button data-act="eye" title="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-label="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-pressed="${!hidden}">${hidden ? ICON_EYE_OFF : ICON_EYE}</button>
           ${entry.script ? `<button data-act="code" title="${t('chart.editScript')}" aria-label="${t('chart.editScript')}">${ICON_CODE}</button>` : ''}
-          ${panes.length > 1 && !max && panes.includes(entry.inst.id) ? paneBtn('pane-up', 'chart.paneUp', ICON_PANE_UP, panes[0] === entry.inst.id)
-    + paneBtn('pane-down', 'chart.paneDown', ICON_PANE_DOWN, panes.at(-1) === entry.inst.id) : ''}
-          ${panes.includes(entry.inst.id) ? paneBtn('pane-max', max ? 'chart.paneRestore' : 'chart.paneMax', max ? ICON_PANE_RESTORE : ICON_PANE_MAX) : ''}
+          ${moveBtns(entry.inst.id)}
+          ${!max && panes.includes(entry.inst.id) ? paneBtn('pane-max', 'chart.paneMax', ICON_PANE_MAX) : ''}
           <button data-act="settings" title="${t('common.settings')}" aria-label="${t('common.settings')}">${ICON_GEAR}</button>
           <button data-act="remove" title="${t('common.remove')}" aria-label="${t('common.remove')}">${ICON_X}</button>
         </span>`;

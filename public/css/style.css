@@ -388,8 +388,10 @@ body.popout .hide-popout { display: none; }
 .lg-actions { display: flex; gap: 2px; }
 .lg-actions button { opacity: 0; transition: opacity 0.12s; }
 .lg-row:hover .lg-actions button { opacity: 1; }
-/* Remove stays faintly visible, so it can be found without hovering first. */
-.lg-actions button[data-act="remove"], .lg-actions button[data-act="rm-cmp"] { opacity: 0.45; }
+/* Keyboard users see the buttons while one of them has the focus. */
+.lg-row:has(:focus-visible) .lg-actions button { opacity: 1; }
+/* A touch screen has no hover: remove stays faintly visible there. */
+@media (hover: none) { .lg-actions button[data-act="remove"], .lg-actions button[data-act="rm-cmp"] { opacity: 0.45; } }
 /* Hidden: the values stay, dimmed, so the buttons after them don't move under the pointer (#105). */
 .lg-row.off .lg-name, .lg-row.off .lg-vals { opacity: 0.5; }
 .lg-row.off .lg-actions button[data-act="eye"] { opacity: 1; }
@@ -406,7 +408,6 @@ body.popout .hide-popout { display: none; }
 .lg-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
 .cell.indicators-collapsed:not(.pane-max) .lg-row[data-id],
 .cell.indicators-collapsed:not(.pane-max) .pane-legends { display: none; }
-.lg-actions button:disabled { opacity: 0 !important; pointer-events: none; }
 /* One indicator pane fills the chart (#105): its own row is the only legend. */
 .cell.pane-max .legend, .pane-legend[hidden] { display: none; }
 .cell.pane-max .lg-actions button[data-act="pane-max"] { opacity: 1; }

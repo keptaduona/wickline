@@ -118,8 +118,29 @@ if (!process.versions.electron) {
       p = await panes();
       check('the next indicator opens with the height last chosen', p.length === 3 && Math.abs(p[2].height - p[1].height) < 3, p);
 
-      check('up and down buttons are there with two panes, off at the ends', await run(`(() => { const row = (t) => [...${V}.live.values()].find((e) => e.inst.type === t).row;
-        const off = (t, a) => row(t).querySelector('[data-act="' + a + '"]')?.disabled; return off('rsi', 'pane-up') && !off('rsi', 'pane-down') && !off('macd', 'pane-up') && off('macd', 'pane-down') && !row('ema').querySelector('[data-act^="pane-"]'); })()`));
+      const acts = (type) => run(`[...[...${V}.live.values()].find((e) => e.inst.type === '${type}').row.querySelectorAll('[data-act]')].map((b) => b.dataset.act).join(' ')`);
+      const rows = { ema: await acts('ema'), rsi: await acts('rsi'), macd: await acts('macd') };
+      check('each row has only the arrows that lead somewhere', rows.ema === 'eye settings remove' && rows.rsi === 'eye pane-down pane-max settings remove' && rows.macd === 'eye pane-up pane-max settings remove', rows);
+      /** Opacity of every row button on the chart, and the free space between the buttons of one row. */
+      const buttons = (type) => run(`(() => { const all = [...${V}.live.values()].filter((e) => e.row), own = all.find((e) => e.inst.type === '${type}').row;
+        const op = (row) => [...row.querySelectorAll('.lg-actions button')].map((b) => +getComputedStyle(b).opacity), r = [...own.querySelectorAll('.lg-actions button')].map((b) => b.getBoundingClientRect());
+        return { own: op(own), others: all.filter((e) => e.row !== own).flatMap((e) => op(e.row)), gaps: r.slice(1).map((x, i) => Math.round(x.left - r[i].right)) }; })()`);
+      const hoverName = async (type) => {
+        const [x, y] = await run(`(() => { const r = [...${V}.live.values()].find((e) => e.inst.type === '${type}').row.querySelector('.lg-name').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        mouse('mouseMove', x, y); await wait(250); await frames();
+      };
+      mouse('mouseMove', p[0].left + 400, p[0].top + 200); await wait(250); await frames();
+      let b = await buttons('macd');
+      check('away from the names no row shows a button, the X included', [...b.own, ...b.others].length > 8 && [...b.own, ...b.others].every((o) => o === 0), b);
+      await run(`${V}.addIndicator('atr')`); await frames();
+      for (const type of ['ema', 'rsi', 'macd', 'atr']) {
+        await hoverName(type); b = await buttons(type);
+        check(`hovering ${type} shows its buttons side by side and no others`, b.own.length > 2 && b.own.every((o) => o === 1) && b.others.every((o) => o === 0) && b.gaps.every((g) => g === 2), b);
+        await shot(`hover-${type}`);
+      }
+      check('a pane in the middle has both arrows', await acts('macd') === 'eye pane-up pane-down pane-max settings remove');
+      mouse('mouseMove', p[0].left + 400, p[0].top + 200); await wait(250); await shot('no-hover');
+      await press('atr', 'remove'); p = await panes();
       await press('macd', 'pane-up');
       p = await panes();
       check('Move pane up swaps the two panes and the price pane stays first', p.map((x) => x.type).join(' ') === 'price macd rsi', p);
@@ -131,6 +152,8 @@ if (!process.versions.electron) {
       p = await panes();
       check('Maximize lets one pane fill the chart', p[1].height > 0.97 * p.reduce((n, x) => n + x.height, 0) && p[0].height <= 2 && p[2].height <= 2, p);
       check('only its own legend is left, with a button to go back', p[1].legend !== null && p[2].legend === null && await run(`getComputedStyle(${V}.q('.legend')).display === 'none' && [...${V}.live.values()].find((e) => e.inst.type === 'macd').row.querySelector('[data-act="pane-max"]').title === 'Show all panes again'`), p);
+      mouse('mouseMove', p[1].left + 400, p[1].top + 300); await wait(250); b = await buttons('macd');
+      check('maximized, only the button to go back stays visible, right after the values', (await acts('macd')).startsWith('pane-max eye') && b.own[0] === 1 && b.own.slice(1).every((o) => o === 0), b);
       await shot('pane-maximized');
       await drag(p[1].left + 300, p[1].top, p[1].left + 300, p[1].top + 200);
       check('a drag over a folded line changes nothing', (await panes())[1].height === p[1].height);
