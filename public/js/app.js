@@ -7,6 +7,7 @@ import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
 import { ScaleMenu } from './scale-menu.js';
 import { INDICATORS, CATEGORIES, categoryLabel } from './indicators.js';
+import { POPULAR, rankIndicators } from './indicator-search.js';
 import {
   ChartView, normalizeChartState, cloneChartState, closeSettings, settingsOpen, CHART_TYPES, templates,
   setSessionShade,
@@ -1277,27 +1278,30 @@ function renderIndicatorList() {
     $('#ind-list').innerHTML = indicatorTemplatesHtml(f);
     return;
   }
-  const match = (name, extra = '') => !f || name.toLowerCase().includes(f) || extra.toLowerCase().includes(f);
+  const scriptHtml = (s) => `<div class="ind-item ind-script" data-script="${esc(s.id)}" role="button" tabindex="0">
+      <span class="ind-name">${esc(s.name)}</span><span class="ind-desc">${esc(!s.community ? t('app.ind.yourScript') : isOfficial(s.community) ? t('app.ind.official')
+        : t('app.ind.fromCommunity', { author: authorLabel(s.community) }))}</span>
+      <button class="ind-edit" data-edit="${esc(s.id)}">${esc(t('common.edit'))}</button></div>`;
+  const itemHtml = (e) => (e.script ? scriptHtml(e.script) : `<button class="ind-item" data-type="${e.type}">
+      <span class="ind-name">${esc(e.name)}${e.name.toLowerCase().includes(e.short.toLowerCase()) ? '' : ` <small>${esc(e.short)}</small>`}</span>
+      <span class="ind-desc">${esc(e.description)}${INDICATORS[e.type].overlay ? '' : esc(t('app.ind.separatePane'))}</span>
+    </button>`);
+  const scripts = () => [...scriptStore.list()].sort((a, b) => a.name.localeCompare(b.name)).map((s) => ({ name: s.name, script: s }));
+  const builtIns = (cat) => Object.entries(INDICATORS).filter(([, d]) => cat === 'All' || d.category === cat)
+    .map(([type, d]) => ({ type, name: d.name, short: d.short, description: d.description }));
   let html = '';
-  if (indCat === 'My scripts' || (indCat === 'All' && f)) {
-    const scripts = scriptStore.list().filter((s) => match(s.name)).sort((a, b) => a.name.localeCompare(b.name));
-    if (indCat === 'My scripts') {
-      html += `<button class="ind-item ind-new" data-new="1"><span class="ind-name">${esc(t('app.ind.newScript'))}</span>
-        <span class="ind-desc">${esc(t('app.ind.newScriptDesc'))}</span></button>`;
-    }
-    html += scripts.map((s) => `<div class="ind-item ind-script" data-script="${esc(s.id)}" role="button" tabindex="0">
-        <span class="ind-name">${esc(s.name)}</span><span class="ind-desc">${esc(!s.community ? t('app.ind.yourScript') : isOfficial(s.community) ? t('app.ind.official')
-          : t('app.ind.fromCommunity', { author: authorLabel(s.community) }))}</span>
-        <button class="ind-edit" data-edit="${esc(s.id)}">${esc(t('common.edit'))}</button></div>`).join('');
-    if (indCat === 'My scripts' && !scripts.length) html += `<div class="sr-empty">${esc(t('app.ind.noScripts'))}</div>`;
-  }
-  if (indCat !== 'My scripts') {
-    html += Object.entries(INDICATORS)
-      .filter(([, d]) => (indCat === 'All' || d.category === indCat) && match(d.name, `${d.short} ${d.description}`))
-      .map(([key, d]) => `<button class="ind-item" data-type="${key}">
-          <span class="ind-name">${esc(d.name)}</span>
-          <span class="ind-desc">${esc(d.description)}${d.overlay ? '' : esc(t('app.ind.separatePane'))}</span>
-        </button>`).join('');
+  if (indCat === 'My scripts') {
+    const found = rankIndicators(f, scripts());
+    html = `<button class="ind-item ind-new" data-new="1"><span class="ind-name">${esc(t('app.ind.newScript'))}</span>
+      <span class="ind-desc">${esc(t('app.ind.newScriptDesc'))}</span></button>${found.map(itemHtml).join('')}`;
+    if (!found.length) html += `<div class="sr-empty">${esc(t(f ? 'app.ind.noMatches' : 'app.ind.noScripts'))}</div>`;
+  } else if (indCat === 'All' && !f) {
+    // Browsing: the well-known ones on top, then the rest by category.
+    const section = (title, entries) => (entries.length ? `<div class="ind-head">${esc(title)}</div>${entries.map(itemHtml).join('')}` : '');
+    html = section(t('app.ind.popular'), rankIndicators('', builtIns('All')).slice(0, POPULAR.length))
+      + CATEGORIES.map((c) => section(categoryLabel(c), builtIns(c).filter((e) => !POPULAR.includes(e.type)))).join('');
+  } else {
+    html = rankIndicators(f, [...(indCat === 'All' ? scripts() : []), ...builtIns(indCat)]).map(itemHtml).join('');
   }
   $('#ind-list').innerHTML = html || `<div class="sr-empty">${esc(t('app.ind.noMatches'))}</div>`;
 }
@@ -1346,22 +1350,37 @@ bindSavedList($('#ind-list'), {
   },
 });
 
-function openIndicators() {
+/** Draw the list for a new search or category, from its top. */
+function showIndicatorList() {
+  clearTimeout(indSearchTimer);
+  renderIndicatorList();
+  $('#ind-list').scrollTop = 0;
+}
+
+function openIndicators(cat = 'All') {
+  indCat = cat;
   indModal.hidden = false;
   $('#ind-search').value = '';
-  renderIndicatorList();
+  showIndicatorList();
   $('#ind-search').focus();
   loadCommunity({ onDone: rerenderIndicators }); // for the Community count
 }
 
-$('#ind-btn').addEventListener('click', openIndicators);
+$('#ind-btn').addEventListener('click', () => openIndicators());
 let indSearchTimer = 0; // re-render once typing pauses, not on every key
-$('#ind-search').addEventListener('input', () => { clearTimeout(indSearchTimer); indSearchTimer = setTimeout(renderIndicatorList, 100); });
+$('#ind-search').addEventListener('input', () => { clearTimeout(indSearchTimer); indSearchTimer = setTimeout(showIndicatorList, 100); });
+// Enter adds the first result.
+$('#ind-search').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.value.trim() || indCat === 'Community' || indCat === 'Templates') return;
+  e.preventDefault();
+  showIndicatorList(); // the last letters may still wait for the timer
+  $('#ind-list .ind-item:not(.ind-new)')?.click();
+});
 $('#ind-cats').addEventListener('click', (e) => {
   const b = e.target.closest('[data-cat]');
   if (!b) return;
   indCat = b.dataset.cat;
-  renderIndicatorList();
+  showIndicatorList();
   if (indCat === 'Community') loadCommunity({ onDone: rerenderIndicators });
 });
 indModal.addEventListener('mousedown', (e) => { if (e.target === indModal) indModal.hidden = true; });
@@ -1446,7 +1465,7 @@ $('#ed-btn').addEventListener('click', () => editor.toggle());
 
 const tester = new StrategyTester({
   getView: () => activeView, toast, alpacaKey: () => openAlpacaKey(),
-  browseStrategies: () => { indCat = 'Community'; setCommunityView({ kind: 'strategy' }); openIndicators(); },
+  browseStrategies: () => { setCommunityView({ kind: 'strategy' }); openIndicators('Community'); },
 });
 onAppearanceChange(() => tester.applyTheme());
 $('#st-btn').addEventListener('click', () => { tester.setView(activeView); tester.toggle(); });

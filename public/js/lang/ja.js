@@ -266,6 +266,7 @@ export default {
   'app.ind.noScripts': '保存済みのスクリプトはまだありません。',
   'app.ind.separatePane': ' · 別ペイン',
   'app.ind.noMatches': '該当なし',
+  'app.ind.popular': '人気',
   'app.ind.publishHint': '共有したいスクリプトを開くか作成し、「公開」（「削除」の隣）をクリックしてください。',
   'app.ind.nameBy': '{name}（作者：{author}）',
   'app.ind.confirmUpdate': '「{name}」のコピーを最新の公開版に置き換えますか？コピーに加えた変更は失われます。',

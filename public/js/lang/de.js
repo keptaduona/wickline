@@ -266,6 +266,7 @@ export default {
   'app.ind.noScripts': 'Noch keine gespeicherten Skripte.',
   'app.ind.separatePane': ' · eigenes Fenster',
   'app.ind.noMatches': 'Keine Treffer',
+  'app.ind.popular': 'Beliebt',
   'app.ind.publishHint': 'Öffne oder schreibe das Skript, das du teilen willst, und klicke dann auf Veröffentlichen (neben Löschen).',
   'app.ind.nameBy': '{name} von {author}',
   'app.ind.confirmUpdate': 'Deine Kopie von „{name}“ durch die neueste veröffentlichte Version ersetzen? Änderungen an deiner Kopie gehen verloren.',

@@ -268,6 +268,7 @@ export default {
   'app.ind.noScripts': 'No saved scripts yet.',
   'app.ind.separatePane': ' · separate pane',
   'app.ind.noMatches': 'No matches',
+  'app.ind.popular': 'Popular',
   'app.ind.publishHint': 'Open or write the script you want to share, then click Publish (next to Delete).',
   'app.ind.nameBy': '{name} by {author}',
   'app.ind.confirmUpdate': 'Replace your copy of “{name}” with the newest published version? Changes you made to your copy will be lost.',

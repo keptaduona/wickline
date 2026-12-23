@@ -836,8 +836,11 @@ body.popout .hide-popout { display: none; }
   width: 100%; padding: 8px 12px; border-radius: var(--radius); text-align: left; cursor: pointer;
 }
 .ind-item:hover { background: var(--panel-2); }
+.ind-head { padding: 12px 12px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ind-head:first-child { padding-top: 4px; }
 .ind-name { color: var(--text-strong); font-weight: 600; }
 .ind-desc { color: var(--muted); font-size: 12px; }
+.ind-name small { margin-left: 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .ind-new .ind-name { color: var(--accent-text); }
 .ind-edit {
   position: absolute; right: 10px; top: 50%; transform: translateY(-50%);

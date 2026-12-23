@@ -266,6 +266,7 @@ export default {
   'app.ind.noScripts': '還沒有已儲存的腳本。',
   'app.ind.separatePane': ' · 獨立窗格',
   'app.ind.noMatches': '沒有相符的結果',
+  'app.ind.popular': '熱門',
   'app.ind.publishHint': '開啟或撰寫要分享的腳本，然後按一下「發佈」（在「刪除」旁邊）。',
   'app.ind.nameBy': '{name}（作者 {author}）',
   'app.ind.confirmUpdate': '要用最新發佈的版本取代你的「{name}」副本嗎？你對副本所做的修改將會遺失。',

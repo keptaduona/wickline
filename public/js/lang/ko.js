@@ -266,6 +266,7 @@ export default {
   'app.ind.noScripts': '저장된 스크립트가 아직 없습니다.',
   'app.ind.separatePane': ' · 별도 패널',
   'app.ind.noMatches': '일치하는 항목 없음',
+  'app.ind.popular': '인기',
   'app.ind.publishHint': '공유할 스크립트를 열거나 작성한 다음 게시(삭제 옆)를 클릭하세요.',
   'app.ind.nameBy': '{author}의 {name}',
   'app.ind.confirmUpdate': '내 “{name}” 사본을 최신 게시 버전으로 바꿀까요? 사본에서 변경한 내용은 사라집니다.',

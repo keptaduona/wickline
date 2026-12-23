@@ -266,6 +266,7 @@ export default {
   'app.ind.noScripts': 'Nessuno script salvato.',
   'app.ind.separatePane': ' · pannello separato',
   'app.ind.noMatches': 'Nessun risultato',
+  'app.ind.popular': 'Popolari',
   'app.ind.publishHint': 'Apri o scrivi lo script da condividere, poi clicca Pubblica (accanto a Elimina).',
   'app.ind.nameBy': '{name} di {author}',
   'app.ind.confirmUpdate': 'Sostituire la tua copia di “{name}” con l’ultima versione pubblicata? Le modifiche fatte alla tua copia andranno perse.',
