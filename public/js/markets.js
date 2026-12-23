@@ -147,7 +147,7 @@ export const MARKET_GROUPS = [
       ['DOTUSDT', 'Polkadot'], ['TONUSDT', 'Toncoin'], ['SHIBUSDT', 'Shiba Inu'], ['LTCUSDT', 'Litecoin'], ['BCHUSDT', 'Bitcoin Cash'],
       ['NEARUSDT', 'NEAR'], ['UNIUSDT', 'Uniswap'], ['APTUSDT', 'Aptos'], ['ARBUSDT', 'Arbitrum'], ['OPUSDT', 'Optimism'],
       ['SUIUSDT', 'Sui'], ['PEPEUSDT', 'Pepe'], ['ATOMUSDT', 'Cosmos'], ['FILUSDT', 'Filecoin'], ['XLMUSDT', 'Stellar'],
-      ['ETCUSDT', 'Ethereum Classic'], ['AAVEUSDT', 'Aave'], ['INJUSDT', 'Injective'], ['ETHBTC', 'ETH / BTC'],
+      ['ETCUSDT', 'Ethereum Classic'], ['AAVEUSDT', 'Aave'], ['INJUSDT', 'Injective'], ['XNOUSDT', 'Nano'], ['ETHBTC', 'ETH / BTC'],
     ]),
   },
   {
