@@ -104,11 +104,45 @@ ok('unlocking clears the frozen range and restores auto-scale', () => {
   assert.equal(psRight.auto, null, 'the chart right scale is not driven separately');
 });
 
-ok('a lock on a log scale is set on the normal scale, then switched back to log', () => {
-  const { v, psMain } = view({ scaleMode: 'log', range: { from: 100, to: 200 } });
-  v.toggleScaleLock(true);
-  assert.deepEqual(psMain.modes, [0, 1], 'normal, then logarithmic');
-  assert.deepEqual(psMain.visibleSet, { from: 100, to: 200 });
+/** A scale in log mode as the library has it: ranges go in as logarithms and come out as prices. */
+function logScale(offset, prices) {
+  const coord = 10 ** -offset, toLog = (p) => Math.log10(p + coord) + offset, toPrice = (l) => 10 ** (l - offset) - coord;
+  const ps = fakeScale();
+  ps.logs = { from: toLog(prices.from), to: toLog(prices.to) };
+  ps.getVisibleRange = () => ({ from: toPrice(ps.logs.from), to: toPrice(ps.logs.to) });
+  ps.setVisibleRange = (r) => { ps.logs = r; };
+  return ps;
+}
+
+ok('a lock on a log scale is set in logarithms, also with the larger offset of prices under 1', () => {
+  for (const [offset, from, to] of [[4, 100, 200], [6, 0.02, 0.05], [9, 0.0000121, 0.0000145]]) {
+    const { v } = view({ scaleMode: 'log' });
+    const ps = logScale(offset, { from, to });
+    v.main = { priceScale: () => ps };
+    v.toggleScaleLock(true);
+    const r = ps.getVisibleRange();
+    assert.ok(Math.abs(r.from / from - 1) < 1e-9 && Math.abs(r.to / to - 1) < 1e-9, `${r.from} to ${r.to}, wanted ${from} to ${to}`);
+  }
+});
+
+ok('normal to log sets a held range again; an automatic one is left to the library', () => {
+  for (const autoScale of [false, true]) {
+    const { v, psMain } = view({ range: { from: 100, to: 200 } });
+    psMain.options = () => ({ mode: 0, invertScale: false, autoScale });
+    let set = null;
+    v.setPriceRange = (r) => { set = r; };
+    v.state.scaleMode = 'log';
+    v.applyScaleMode();
+    assert.deepEqual(set, autoScale ? null : { from: 100, to: 200 });
+  }
+});
+
+ok('percent back to prices turns auto-scale on: the held numbers were percent', () => {
+  const { v, psMain } = view({ range: { from: -5, to: 12 } });
+  psMain.options = () => ({ mode: 2, invertScale: false, autoScale: false });
+  v.applyScaleMode();
+  assert.equal(psMain.auto, true);
+  assert.equal(psMain.visibleSet, null);
 });
 
 ok('normal to log keeps the lock; to percent or indexed, whose numbers mean something else, ends it', () => {

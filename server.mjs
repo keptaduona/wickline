@@ -150,8 +150,9 @@ async function vciFetch(url, init) {
 
 /**
  * Candles ending at `to` (unix seconds): VCI ignores `from` and returns `countBack` bars.
- * Tries each chart host in turn: a 403/5xx/timeout from one pool (trading.) is
- * often answered fine by the other (api.), so only fail when every host does.
+ * Tries each chart host in turn: a 400/403/5xx/timeout from one pool (trading.) is
+ * often answered fine by the other (api.), so only fail when every host does. Both
+ * together stay under the page's 15 seconds (public/js/vci.js).
  */
 async function vciChart(symbol, tf, to, count) {
   const timeFrame = vciGranularity(tf);
@@ -165,7 +166,7 @@ async function vciChart(symbol, tf, to, count) {
   const body = JSON.stringify({ symbols: [symbol], from: end - countBack * 86400, to: end, timeFrame, countBack }); // VCI ignores `from`: it returns countBack bars
   // Origin/Referer name trading. on both hosts: api. accepts them, and a
   // mismatched pair only adds a variable when a pool starts refusing.
-  const chartFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(12000) });
+  const chartFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(6500) });
   return fetchVciChartHosts(chartFetch, VCI_CHART_HOSTS, body, VCI_HEADERS);
 }
 
@@ -253,7 +254,44 @@ export function chartBucketUtc(tz, off) {
   };
 }
 
-function normalizeChart(json, tfCfg) {
+/**
+ * The newest daily (or longer) bar's close when Yahoo leaves it empty: from the evening until the
+ * next open its row can have the open, high, low and volume of the last session but no close, and the
+ * day was then missing from the chart. That session's last price is its close. Null when the last
+ * price is not from that bar.
+ */
+export function pendingClose(m, ts, tfCfg, off = 0) {
+  const at = m?.regularMarketTime, price = m?.regularMarketPrice;
+  if (!Number.isFinite(at) || !Number.isFinite(price) || at < ts) return null;
+  const day = (t) => Math.floor((t + off) / DAY);
+  if (tfCfg.interval === '1d' && day(at) !== day(ts)) return null;
+  return price;
+}
+
+/**
+ * A spark answer's quote: the last regular price, its % change on the session before, and what a
+ * live trade is measured against. prevClose is the close before the session that price is from;
+ * lastClose is that price itself, the base for trades of a newer session (pre-market, overnight),
+ * and sessionTime when it was. Only for what trades in daily sessions: futures, forex and crypto
+ * carry on over midnight.
+ */
+export function sparkQuote(symbol, m = {}) {
+  const price = m.regularMarketPrice;
+  const prev = m.chartPreviousClose ?? m.previousClose;
+  const sessions = ['EQUITY', 'ETF', 'INDEX'].includes(m.instrumentType) && Number.isFinite(m.regularMarketTime);
+  return {
+    symbol,
+    name: m.shortName || m.longName || symbol,
+    price,
+    prevClose: prev ?? null,
+    ...(sessions && { lastClose: price, sessionTime: m.regularMarketTime, tzOffset: m.gmtoffset || 0 }),
+    change: prev ? ((price - prev) / prev) * 100 : null,
+    precision: Number.isInteger(m.priceHint) ? m.priceHint : 2,
+    exchange: m.fullExchangeName || m.exchangeName || '',
+  };
+}
+
+export function normalizeChart(json, tfCfg) {
   const res = json?.chart?.result?.[0];
   if (!res) throw Object.assign(new Error(json?.chart?.error?.description || 'No data'), { status: 404 });
 
@@ -266,7 +304,8 @@ function normalizeChart(json, tfCfg) {
 
   let bars = [];
   for (let i = 0; i < ts.length; i++) {
-    const o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i];
+    const o = q.open?.[i], h = q.high?.[i], l = q.low?.[i];
+    const c = q.close?.[i] ?? (tfCfg.daily && i === ts.length - 1 ? pendingClose(m, ts[i], tfCfg, off) : null);
     if (o == null || h == null || l == null || c == null) continue;
     let t = ts[i] + offsetAt(tz, ts[i], off);
     if (tfCfg.daily) t = Math.floor(t / DAY) * DAY;
@@ -680,20 +719,7 @@ async function yahooQuotes(symbols) {
   for (let i = 0; i < symbols.length; i += 20) chunks.push(symbols.slice(i, i + 20));
   const results = await Promise.allSettled(chunks.map(async (chunk) => {
     const json = await yahooGet(`/v7/finance/spark?symbols=${encodeURIComponent(chunk.join(','))}&range=1d&interval=1d`, 15000);
-    return (json.spark?.result || []).map((r) => {
-      const m = r.response?.[0]?.meta || {};
-      const price = m.regularMarketPrice;
-      const prev = m.chartPreviousClose ?? m.previousClose;
-      return {
-        symbol: r.symbol,
-        name: m.shortName || m.longName || r.symbol,
-        price,
-        prevClose: prev ?? null,
-        change: prev ? ((price - prev) / prev) * 100 : null,
-        precision: Number.isInteger(m.priceHint) ? m.priceHint : 2,
-        exchange: m.fullExchangeName || m.exchangeName || '',
-      };
-    });
+    return (json.spark?.result || []).map((r) => sparkQuote(r.symbol, r.response?.[0]?.meta));
   }));
   return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((q) => Number.isFinite(q.price));
 }

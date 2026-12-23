@@ -2,7 +2,7 @@
 // (watchlist, markets, alerts), search, indicators dialog, script editor, pop-out windows
 // and keyboard shortcuts. Each chart is a ChartView.
 
-import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours } from './datafeed.js';
+import { parseSymbol, displayTicker, SOURCES, loadUniverse, extendedHours, overnightHours, usNames } from './datafeed.js';
 import { tfById, tfIdOf } from './timeframes.js';
 import { TimeframeBar, IntervalBox } from './timeframe-ui.js';
 import { ScaleMenu } from './scale-menu.js';
@@ -1518,6 +1518,15 @@ function setWatchlist(list) {
     : { full: e })));
   watchlistList.setActive(activeView?.state.symbol);
   marketsList.refreshStars();
+  nameWatchlist();
+}
+
+/** Company and fund names under the tickers: US ones from the bundled list, the rest come with their quotes. */
+async function nameWatchlist() {
+  const stocks = watchSymbols.filter((s) => !isSection(s) && parseSymbol(s).source === 'YAHOO');
+  if (!stocks.length) return;
+  const names = await usNames();
+  watchlistList.setNames(stocks.map((s) => [s, names.get(parseSymbol(s).ticker)]));
 }
 
 // Markets: complete markets (every US stock and ETF, every crypto pair), curated lists, screeners.

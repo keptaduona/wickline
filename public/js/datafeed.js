@@ -556,9 +556,9 @@ class YahooLive {
   }
 }
 
-// Names of every US stock and ETF from the bundled lists (static mode), for chart titles.
+// Names of every US stock and ETF from the bundled lists, for the watchlist and chart titles (static mode).
 let namesPromise = null;
-function usNames() {
+export function usNames() {
   namesPromise ||= Promise.all(['us-stocks', 'us-etfs'].map((id) => getJson(`data/${id}.json`).catch(() => [])))
     .then((lists) => new Map(lists.flat().map((r) => [r.s, r.n])));
   return namesPromise;
@@ -583,6 +583,20 @@ export const overnightHours = {
   get on() { return store.get('overnight', false); },
   set on(v) { store.set('overnight', !!v); },
 };
+
+/**
+ * What a live trade's % change is measured from: the close before the trade's own session. The polled
+ * quote (server.mjs sparkQuote) is about the last regular session until the next one has traded, so a
+ * pre-market, overnight or first trade of a newer day is measured from that session's close; a trade
+ * of the same day (the session itself, after-hours) from the close before it.
+ */
+export function yahooChangeBase(base, trade) {
+  if (!Number.isFinite(base?.lastClose) || !Number.isFinite(base.sessionTime)) return base?.prevClose ?? null;
+  const day = (t) => Math.floor((t + (base.tzOffset || 0)) / 86400);
+  const overnight = trade.m !== PRE_MARKET && trade.m !== REGULAR_SESSION && trade.m !== AFTER_HOURS;
+  const newer = Number.isFinite(trade.t) && day(trade.t / 1000) > day(base.sessionTime);
+  return newer || (overnight && Number.isFinite(trade.m)) ? base.lastClose : base.prevClose ?? null;
+}
 
 class YahooFeed {
   constructor(ticker, tf) {
@@ -1025,7 +1039,7 @@ export class QuoteStream {
     this.unsubs = [];
     this.symbols = [];
     this.gen = 0;
-    this.yahooBase = new Map(); // ticker -> { prevClose, precision, lastTickAt }
+    this.yahooBase = new Map(); // ticker -> { prevClose, lastClose, sessionTime, tzOffset, precision, lastTickAt }
   }
 
   setSymbols(symbols) {
@@ -1150,7 +1164,8 @@ export class QuoteStream {
         const base = this.yahooBase.get(ticker) || {};
         base.lastTickAt = Date.now();
         this.yahooBase.set(ticker, base);
-        const change = base.prevClose ? ((t.p - base.prevClose) / base.prevClose) * 100
+        const from = yahooChangeBase(base, t);
+        const change = from ? ((t.p - from) / from) * 100
           : Number.isFinite(t.cp) ? t.cp : null; // the stream's own % change (static site)
         this.onQuote(`YAHOO:${ticker}`, { price: t.p, change, precision: base.precision });
       }));
@@ -1158,7 +1173,7 @@ export class QuoteStream {
     const apply = (rows) => {
       for (const r of rows) {
         const base = this.yahooBase.get(r.symbol) || {};
-        Object.assign(base, { prevClose: r.prevClose, precision: r.precision ?? base.precision });
+        Object.assign(base, { prevClose: r.prevClose, lastClose: r.lastClose, sessionTime: r.sessionTime, tzOffset: r.tzOffset, precision: r.precision ?? base.precision });
         this.yahooBase.set(r.symbol, base);
         // Don't overwrite a fresher streamed price with the polled one.
         if (!base.lastTickAt || Date.now() - base.lastTickAt > 60000) {

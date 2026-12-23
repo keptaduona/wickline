@@ -1085,8 +1085,9 @@ export const INDICATORS = {
     name: t('ind.supertrend.name'), short: 'Supertrend', description: t('ind.supertrend.desc'), category: 'Trend', overlay: true,
     params: [P('length', t('ind.p.lengthOf', { name: 'ATR' }), 10), P('factor', t('ind.p.factor'), 3, 0.1, 20, 0.1)],
     plots: [
-      { key: 'up', title: t('ind.plot.upTrend'), color: UP, optional: true },
-      { key: 'down', title: t('ind.plot.downTrend'), color: DOWN, optional: true },
+      // optional: a side without a value is left out of the legend; breaks: its line stops there.
+      { key: 'up', title: t('ind.plot.upTrend'), color: UP, optional: true, breaks: true },
+      { key: 'down', title: t('ind.plot.downTrend'), color: DOWN, optional: true, breaks: true },
     ],
     calc: (bars, p) => {
       const { value, direction } = supertrend(bars, p.factor, p.length);

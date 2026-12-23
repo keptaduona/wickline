@@ -1155,26 +1155,43 @@ export class ChartView {
     const invertScale = !!this.state.invertScale, now = ps.options?.();
     // Setting percent or indexed again turns auto-scale back on in the library: only a change is applied.
     if (now && now.mode === mode && !!now.invertScale === invertScale) return;
+    // The library keeps the numbers of a locked or dragged range when the mode changes, though a log scale
+    // counts logarithms: the same prices are set again. Percent and indexed go back to auto-scale.
+    const prices = (m) => m === LWC.PriceScaleMode.Normal || m === LWC.PriceScaleMode.Logarithmic;
+    const held = now && now.mode !== mode && !now.autoScale ? ps.getVisibleRange() : null;
     ps.applyOptions({ mode, invertScale });
+    if (held && prices(now.mode) && prices(mode)) this.setPriceRange(held);
+    else if (held) ps.setAutoScale(true);
+  }
+
+  /**
+   * Shows exactly these prices on the main scale. The library takes the range of a log scale as
+   * logarithms (but gives it back as prices). Their offset is 4, or more for prices under 1:
+   * setting a range of known logarithms and reading its price tells which.
+   */
+  setPriceRange({ from, to }) {
+    const ps = this.main.priceScale();
+    if (this.scaleModeApplied() === 'log') {
+      ps.setVisibleRange({ from: 20, to: 21 });
+      const offset = Math.round(20 - Math.log10(ps.getVisibleRange().from));
+      const log = (p) => (p ? Math.sign(p) * (Math.log10(Math.abs(p) + 10 ** -offset) + offset) : 0);
+      [from, to] = [log(from), log(to)];
+    }
+    ps.setVisibleRange({ from, to });
   }
 
   /**
    * (Re)applies the lock captured when Lock was turned on (freeze-on-lock):
    * stops auto-scaling and restores that exact price range, so data loads and
    * time zooming cannot inherit a stale range. The capture happens at toggle
-   * time, never right after setData. The library takes the range of a log scale
-   * as logarithms (but gives it back as prices), so it is set on the normal
-   * scale, which the library converts when the mode goes back to log.
+   * time, never right after setData.
    */
   applyScaleLock() {
     const ps = this.main?.priceScale?.();
     const range = this.state.lockRange;
     if (!ps || !this.state.lockScale || !range) return;
-    const log = this.scaleModeApplied() === 'log';
-    if (log) ps.applyOptions({ mode: LWC.PriceScaleMode.Normal });
     ps.setAutoScale(false);
-    ps.setVisibleRange({ from: range.from, to: range.to });
-    if (log) ps.applyOptions({ mode: LWC.PriceScaleMode.Logarithmic });
+    this.setPriceRange(range);
   }
 
   /** Lock/Fit from the Scale menu. Lock freezes the range visible right now. */
@@ -1210,6 +1227,9 @@ export class ChartView {
     const p = { time, value: v };
     if (plot.colorFn) p.color = plot.colorFn(i, entry.out, this.bars, plot.key);
     else if (plot.colorsArr?.[i]) p.color = plot.colorsArr[i];
+    // The chart joins the points on both sides of a gap: a line that breaks there hides that piece,
+    // which has the color of the last point before the gap.
+    if (plot.breaks && i + 1 < entry.out[plot.key].length && !Number.isFinite(entry.out[plot.key][i + 1])) p.color = 'rgba(0, 0, 0, 0)';
     return p;
   }
 
@@ -1311,6 +1331,16 @@ export class ChartView {
     entry.outLen = this.bars.length;
     for (const { plot, api } of entry.series) {
       api.setData(this.bars.map((_, i) => this.seriesPoint(entry, plot, i)));
+    }
+    this.labelBreaks(entry);
+  }
+
+  /** A line that ended before the last bar (Supertrend's other side) has no label on the price axis. */
+  labelBreaks(entry) {
+    for (const { plot, api } of entry.series) {
+      if (!plot.breaks) continue;
+      const on = Number.isFinite(entry.out[plot.key][entry.outLen - 1]);
+      if (api.options().lastValueVisible !== on) api.applyOptions({ lastValueVisible: on });
     }
   }
 
@@ -1646,7 +1676,10 @@ export class ChartView {
         if (inst.type === 'volume') continue;
         if (inst.type === 'script') this.addScriptEntry(inst); else this.addBuiltinEntry(inst);
       }
-      if (this.bars.length) this.renderAll(false);
+      if (this.bars.length) {
+        this.renderAll(false);
+        this.applyScaleLock(); // the scale went back to auto with the old series
+      }
     } finally {
       this.rebuilding = false;
     }
@@ -2492,8 +2525,10 @@ export class ChartView {
         entry.out = entry.def.calc(this.bars, entry.inst.params, { tfSec: this.tf.sec });
         entry.outLen = n;
         for (const { plot, api } of entry.series) {
-          for (let i = from; i < n; i++) api.update(this.seriesPoint(entry, plot, i), i < prevLen - 1);
+          // A line that breaks can end with this bar, which changes the point before it.
+          for (let i = plot.breaks ? Math.max(0, from - 1) : from; i < n; i++) api.update(this.seriesPoint(entry, plot, i), i < prevLen - 1);
         }
+        this.labelBreaks(entry);
       }
       for (const e of this.compareEntries.values()) this.renderCompare(e);
       this.seriesLen = n;
@@ -3025,7 +3060,6 @@ export class ChartView {
 
     for (const entry of this.live.values()) {
       if (!entry.row || !entry.out || entry.error) continue;
-      if (isHidden(entry.inst)) { entry.row.querySelector('.lg-vals').innerHTML = ''; continue; }
       const k = Math.min(i, (entry.outLen ?? bars.length) - 1);
       let html = entry.series.map(({ plot }) => {
         const v = entry.out[plot.key]?.[k];
