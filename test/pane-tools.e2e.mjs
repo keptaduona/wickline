@@ -100,6 +100,26 @@ if (!process.versions.electron) {
       await run(`[...${V}.live.values()].find((e) => e.inst.type === '${type}').row.querySelector('[data-act="${act}"]').click()`);
       await frames(); await wait(60);
     };
+    /** Drags like drag() and reads every painted frame: how far a name was from its pane's top, and how often the pane moved. */
+    const dragWatched = async (type, x1, y1, x2, y2, name) => {
+      await run(`(() => { const v = ${V}, w = window.__dragWatch = { off: 0, tops: new Set(), on: true };
+        const read = () => { if (!w.on) return;
+          for (const e of v.live.values()) { if (!e.paneLegend) continue;
+            const top = e.series[0].api.getPane().getHTMLElement().getBoundingClientRect().top;
+            w.off = Math.max(w.off, Math.abs(e.paneLegend.getBoundingClientRect().top - top - 4));
+            if (e.inst.type === '${type}') w.tops.add(Math.round(top)); }
+          requestAnimationFrame(() => setTimeout(read)); };
+        read(); })()`);
+      mouse('mouseMove', x1, y1); await wait(30); mouse('mouseDown', x1, y1);
+      for (let k = 1; k <= 12; k++) {
+        mouse('mouseMove', x1 + ((x2 - x1) * k) / 12, y1 + ((y2 - y1) * k) / 12, { modifiers: ['leftButtonDown'] }); await wait(25);
+        if (k === 6 && name) await shot(name);
+      }
+      await frames();
+      const seen = await run('(() => { const w = window.__dragWatch; w.on = false; return { off: w.off, moves: w.tops.size }; })()');
+      mouse('mouseUp', x2, y2); await wait(80); await frames();
+      return seen;
+    };
     const sizes = () => run(`Object.fromEntries(${V}.state.indicators.map((i) => [i.type, i.paneSize ?? null]))`);
     try {
       await open();
@@ -115,6 +135,14 @@ if (!process.versions.electron) {
       check('the height is saved with the indicator, not with the lines on the price pane', Math.abs(s1.rsi - p[1].height / p[0].height) < 0.01 && s1.ema === null && s1.volume === null, s1);
       check('the legend stays at the top of its pane', Math.abs(p[1].legend - 4) < 1.5, p);
       await run(`${V}.addIndicator('macd')`); await frames();
+      p = await panes();
+      // The names follow the line while the button is still down (they used to jump on release).
+      const start = await panes();
+      const down = await dragWatched('macd', p[2].left + 300, p[2].top - 1, p[2].left + 300, p[2].top + 89, 'drag-down');
+      check('while a line is dragged down, every name stays at the top of its pane', down.moves >= 6 && down.off < 1.5, down);
+      const low = await panes();
+      const up = await dragWatched('macd', low[2].left + 300, low[2].top - 1, low[2].left + 300, start[2].top - 1, 'drag-up');
+      check('...and while it is dragged back up', up.moves >= 6 && up.off < 1.5, up);
       p = await panes();
       check('the next indicator opens with the height last chosen', p.length === 3 && Math.abs(p[2].height - p[1].height) < 3, p);
 

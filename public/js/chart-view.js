@@ -940,8 +940,11 @@ export class ChartView {
     });
     this.q('.qt-qty').addEventListener('change', (e) => this.hooks.onQuickQty?.(this, Number(e.target.value)));
 
-    this.resizeObserver = new ResizeObserver(() => this.positionPaneLegends());
+    // Watches the chart and every indicator pane (watchPanes adds them), so the names move in the
+    // same frame as the line between two panes while it is dragged.
+    this.resizeObserver = new ResizeObserver(() => this.placePaneLegends());
     this.resizeObserver.observe(this.chartEl);
+    this.watchedPanes = new Set();
     this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => this.positionPaneLegends()));
     // A drag of the line between two panes: its end is read on the window, because the pointer may be let go anywhere.
     this.chartEl.addEventListener('pointerdown', () => {
@@ -3225,14 +3228,31 @@ export class ChartView {
   }
 
   positionPaneLegends() {
-    if (this.destroyed) return;
+    this.watchPanes(this.placePaneLegends());
+  }
+
+  /** Puts each indicator's name at the top of its pane. Returns the panes' elements. */
+  placePaneLegends() {
+    const shown = new Set();
+    if (this.destroyed) return shown;
     const top0 = this.chartEl.getBoundingClientRect().top;
     for (const entry of this.live.values()) {
       if (!entry.paneLegend) continue;
       let paneEl = null;
       try { paneEl = entry.series[0].api.getPane().getHTMLElement(); } catch { /* being removed */ }
-      if (paneEl) entry.paneLegend.style.top = `${paneEl.getBoundingClientRect().top - top0 + 4}px`;
+      if (!paneEl) continue;
+      shown.add(paneEl);
+      entry.paneLegend.style.top = `${paneEl.getBoundingClientRect().top - top0 + 4}px`;
     }
+    return shown;
+  }
+
+  /** Starts watching new panes only: watching one again would report it again, without end. */
+  watchPanes(els) {
+    if (this.destroyed) return;
+    for (const el of this.watchedPanes) if (!els.has(el)) this.resizeObserver.unobserve(el);
+    for (const el of els) if (!this.watchedPanes.has(el)) this.resizeObserver.observe(el);
+    this.watchedPanes = els;
   }
 
   updateLegend(param) {
