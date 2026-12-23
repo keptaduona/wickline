@@ -178,8 +178,8 @@ kbd { font: 11px var(--mono); color: var(--muted); margin-left: auto; }
 }
 .toolbar button { color: var(--text); border-radius: var(--radius); }
 .tool-group { position: relative; display: flex; }
-.tool-group > button[data-tool], #clear-drawings, #magnet-btn { width: 36px; height: 36px; display: grid; place-items: center; }
-.toolbar button[data-tool]:hover, #clear-drawings:hover, #magnet-btn:hover { background: var(--panel-2); }
+.tool-group > button[data-tool], #clear-drawings, #hide-drawings, #magnet-btn { width: 36px; height: 36px; display: grid; place-items: center; }
+.toolbar button[data-tool]:hover, #clear-drawings:hover, #hide-drawings:hover, #magnet-btn:hover { background: var(--panel-2); }
 .toolbar button.on { color: var(--accent-text); background: var(--accent-soft); }
 .tool-more {
   position: absolute; right: -5px; top: 0; bottom: 0; width: 10px;
@@ -1157,7 +1157,7 @@ select.ts-open { border-color: var(--accent); }
   .status-ranges { flex: 0 1 auto; min-width: 60px; }
   #data-mode { flex: 0 1000 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
   #source { flex: 0 1000 auto; }
-  .tool-group > button[data-tool], #clear-drawings, #magnet-btn { width: 34px; height: 34px; }
+  .tool-group > button[data-tool], #clear-drawings, #hide-drawings, #magnet-btn { width: 34px; height: 34px; }
   .sr-row { grid-template-columns: 90px minmax(0, 1fr) auto; }
   .sr-type, .sr-exch { display: none; }
   .sr-src { min-width: 0; }

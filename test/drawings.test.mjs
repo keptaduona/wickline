@@ -976,4 +976,45 @@ ok('Price Note renders the anchored price and custom description', () => {
   assert.deepEqual(labels, ['70', 'Support']);
 });
 
+ok('hidden drawings cannot be seen, picked, dragged, erased or undone, and stay saved (#105)', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 600, y: 300 });
+  l.addHorizontalLine(50);
+  const saved = JSON.stringify(l.items);
+  const target = (rec) => ({ useMediaCoordinateSpace: (f) => f({ context: rec.ctx, mediaSize: { width: 800, height: 600 } }) });
+  const strokes = () => { const r = recorder(); l._draw(target(r)); return r.calls.filter((c) => c[0] === 'stroke').length; };
+  assert.ok(strokes() > 0);
+  assert.equal(l.priceAxisViews().length, 1);
+  l.select(d.id);
+  l.setHidden(true);
+  assert.equal(l.selectedId, null);
+  assert.equal(strokes(), 0);
+  assert.equal(l.priceAxisViews().length, 0, 'no price tag either');
+  assert.equal(l.hitTest(300, 300), null);
+  assert.equal(l.beginDrag(300, 300), false);
+  assert.equal(l.eraseAt(300, 300), null);
+  assert.deepEqual([l.canUndo, l.undo(), l.canRedo], [false, false, false]);
+  assert.equal(JSON.stringify(l.items), saved);
+  l.setHidden(false);
+  assert.equal(l.hitTest(300, 300), d.id);
+  assert.equal(l.priceAxisViews().length, 1);
+  assert.equal(l.canUndo, true);
+});
+
+ok('picking a drawing tool or adding a line shows hidden drawings again', () => {
+  const l = makeLayer();
+  let shown = 0;
+  l.onReveal = () => shown++;
+  l.setHidden(true);
+  l.setTool('cursor');
+  assert.deepEqual([l.hidden, shown], [true, 0]);
+  l.setTool('trend');
+  assert.deepEqual([l.hidden, shown, l.tool], [false, 1, 'trend']);
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.setHidden(true);
+  assert.deepEqual([l.pending, l.tool], [null, 'cursor'], 'a drawing being placed is dropped');
+  assert.ok(l.addHorizontalLine(50));
+  assert.deepEqual([l.hidden, shown], [false, 2]);
+});
+
 console.log(`drawings: ${n} checks passed`);

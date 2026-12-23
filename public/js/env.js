@@ -20,6 +20,8 @@ export const settings = {
   get tdRate() { return Number(store.get('tdRate', 8)) || 8; },
   /** The clock chart labels use: 'exchange' (the default), 'local', 'utc' or an IANA zone name. */
   get chartTimeZone() { return store.get('chartTimeZone', 'exchange'); },
+  /** The 1D … ALL buttons in the footer (issue #105). */
+  get rangeBar() { return store.get('rangeBar', true) !== false; },
   /** Empty bars right of the last candle, with dates on the time axis (issue #31); 0: none. */
   get futureBars() { return futureBarsSetting(store.get('futureBars', FUTURE_BARS_DEFAULT)); },
   set(key, value) {

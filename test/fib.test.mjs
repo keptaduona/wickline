@@ -229,6 +229,18 @@ ok('a Fib is picked up by its lines, including where they were extended', () => 
   assert.equal(l.hitTest(400, 400), null, 'a disabled level cannot be picked');
 });
 
+ok('reversed levels run the other way, with the points where they were (#105)', () => {
+  const l = makeLayer();
+  const d = fib({ p1: { time: 20000, price: 90 }, p2: { time: 60000, price: 10 }, fib: { levels: [{ value: 0 }, { value: 0.25 }, { value: 1 }] } });
+  assert.deepEqual(draw(l, d).texts.map((x) => x.text), ['0 (10)', '0.25 (30)', '1 (90)']);
+  const back = { ...d, fib: setOption(fibOf(d), 'reverse', true) };
+  assert.deepEqual(draw(l, back).texts.map((x) => x.text), ['0 (90)', '0.25 (70)', '1 (10)']);
+  assert.deepEqual([back.p1, back.p2], [d.p1, d.p2]);
+  l.items.push(back);
+  assert.equal(l.hitTest(400, 300), 'f', 'the line at 70 can be picked');
+  assert.equal(l.hitTest(400, 700), null, 'nothing is left at 30');
+});
+
 ok('options are saved with the drawing and edited through updateSelected', () => {
   const l = makeLayer();
   l.setTool('fib');

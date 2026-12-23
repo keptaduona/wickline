@@ -117,6 +117,9 @@ const magnetIcon = (mode) => svg(`<path d="M7 9v2a5 5 0 0 0 10 0V9" stroke="curr
     + (mode === 'strong' ? '<circle cx="14.5" cy="20.5" r="1.4" fill="currentColor"/>' : '')));
 const MAGNET_LABEL = { off: t('app.tool.magnetOff'), weak: t('app.tool.magnetWeak'), strong: t('app.tool.magnetStrong') };
 let magnetMode = MAGNET_MODES.includes(store.get('magnet', 'off')) ? store.get('magnet', 'off') : 'off';
+// Hide button: an eye, struck through while every drawing is hidden.
+const hideIcon = (hidden) => svg(`<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" ${S}/><circle cx="12" cy="12" r="2.8" ${S}/>${hidden ? `<path d="M4 20L20 4" ${S}/>` : ''}`);
+let drawingsHidden = store.get('drawingsHidden', false) === true;
 const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', vprofile: 'Alt+P', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
 const TOOL_GROUPS = [
   { id: 'cursor', tools: ['cursor'] },
@@ -252,6 +255,7 @@ function createView(state) {
     onTimeframe: (x, tf) => chartChanged('interval', x, tf),
     onScaleMenu: (x, px, py) => { setActive(x); scaleMenu.openAt(px, py); },
     onToolChange: (x, tool) => { if (x === activeView) setToolUI(tool); },
+    onDrawingsReveal: () => setDrawingsHidden(false),
     onDrawingHistory: (x) => { if (x === activeView) syncDrawingHistory(); },
     onMaximize: (x) => setMaximized(maximized === x ? null : x),
     onPopout: popout,
@@ -701,6 +705,7 @@ function openSettings() {
     o.textContent = suffix ? `(${suffix}) ${o.dataset.label}` : o.dataset.label;
   }
   $('#set-future-bars').value = settings.futureBars;
+  $('#set-range-bar').checked = settings.rangeBar;
   $('#set-td-key').value = settings.tdKey;
   $('#set-td-rate').value = settings.tdRate;
   $('#set-api').value = settings.apiBase;
@@ -799,6 +804,8 @@ settingsModal.addEventListener('mousedown', (e) => { if (e.target === settingsMo
 settingsModal.querySelector('.close').addEventListener('click', () => { settingsModal.hidden = true; });
 settingsModal.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); // Escape reaches the key handler, which closes it
 // A pop-out or another window changed the chart clock: reload it the way this window does after saving.
+$('#range-row').hidden = !settings.rangeBar;
+addEventListener('storage', (e) => { if (e.key === 'wickline.rangeBar') $('#range-row').hidden = !settings.rangeBar; });
 addEventListener('storage', (e) => { if (e.key === 'wickline.chartTimeZone' || e.key === 'wickline.futureBars') location.reload(); });
 $('#set-test').addEventListener('click', async () => {
   const status = $('#set-status');
@@ -823,6 +830,7 @@ $('#settings-form').addEventListener('submit', async (e) => {
   settings.set('apiBase', $('#set-api').value.trim());
   settings.set('chartTimeZone', $('#set-tz').value);
   settings.set('futureBars', futureBarsSetting($('#set-future-bars').value));
+  settings.set('rangeBar', $('#set-range-bar').checked);
   setLang($('#set-lang').value || null); // '' = follow the system
   settingsModal.hidden = true;
   location.reload(); // simplest way to reconnect every chart with the new sources
@@ -1161,6 +1169,7 @@ function renderToolbar() {
     </div>`;
   }).join('') + `<div class="tool-sep"></div>
     <button id="magnet-btn" class="${magnetMode === 'off' ? '' : 'on'}" title="${esc(MAGNET_LABEL[magnetMode])}" aria-label="${esc(MAGNET_LABEL[magnetMode])}">${magnetIcon(magnetMode)}</button>
+    <button id="hide-drawings" class="${drawingsHidden ? 'on' : ''}" aria-pressed="${drawingsHidden}" title="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}" aria-label="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}">${hideIcon(drawingsHidden)}</button>
     <button id="clear-drawings" title="${esc(t('app.tool.clearAll'))}" aria-label="${esc(t('app.tool.clearAll'))}">${svg(`<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" ${S}/>`)}</button>`;
   setToolUI(activeView?.drawings.tool || 'cursor');
 }
@@ -1191,6 +1200,15 @@ function cycleMagnet() {
   toast(MAGNET_LABEL[magnetMode]);
 }
 
+/** Eye button (#105): hides or shows the drawings of every chart. Picking a drawing tool shows them again. */
+function setDrawingsHidden(on, { save = true } = {}) {
+  drawingsHidden = on;
+  if (save) store.set('drawingsHidden', on);
+  for (const v of views) v.drawings.setHidden(on);
+  renderToolbar();
+}
+addEventListener('storage', (e) => { if (e.key === 'wickline.drawingsHidden') setDrawingsHidden(store.get('drawingsHidden', false) === true, { save: false }); });
+
 $('#toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !activeView) return;
@@ -1206,6 +1224,10 @@ $('#toolbar').addEventListener('click', (e) => {
   }
   if (b.dataset.tool) selectTool(b.dataset.tool);
   if (b.id === 'magnet-btn') cycleMagnet();
+  if (b.id === 'hide-drawings') {
+    setDrawingsHidden(!drawingsHidden);
+    if (drawingsHidden) toast(t('app.tool.hidden'));
+  }
   if (b.id === 'clear-drawings') {
     if (!activeView.drawings.items.length) { toast(t('app.tool.none')); return; }
     const view = activeView;

@@ -36,7 +36,8 @@
     "test:e2e:future": "node test/future-area.e2e.mjs",
     "test:e2e:formula": "node test/formula.e2e.mjs",
     "test:e2e:selects": "node test/themed-select.e2e.mjs",
-    "test:e2e:panes": "node test/pane-tools.e2e.mjs"
+    "test:e2e:panes": "node test/pane-tools.e2e.mjs",
+    "test:e2e:drawing-features": "node test/drawing-features.e2e.mjs"
   },
   "engines": {
     "node": ">=22"

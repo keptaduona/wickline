@@ -3,7 +3,7 @@
 // edits the settings panel makes. fib-panel.js draws the panel; drawings.js draws the levels.
 //
 // A Fib drawing keeps its options in `d.fib`:
-//   { levels: [{ value, color, on }], trend, showLevel, showPrice, fill, extendLeft, extendRight, log }
+//   { levels: [{ value, color, on }], trend, showLevel, showPrice, fill, extendLeft, extendRight, log, reverse }
 // A drawing without `d.fib` (every Fib saved before these options existed) has the default look.
 
 export const FIB_DEFAULT_LEVELS = [
@@ -12,8 +12,8 @@ export const FIB_DEFAULT_LEVELS = [
   { value: 1, color: '#8E8A82' },
 ];
 
-export const FIB_OPTIONS = ['trend', 'showLevel', 'showPrice', 'fill', 'extendLeft', 'extendRight', 'log'];
-const OPTION_DEFAULTS = { trend: true, showLevel: true, showPrice: true, fill: true, extendLeft: false, extendRight: false, log: false };
+export const FIB_OPTIONS = ['trend', 'showLevel', 'showPrice', 'fill', 'extendLeft', 'extendRight', 'log', 'reverse'];
+const OPTION_DEFAULTS = { trend: true, showLevel: true, showPrice: true, fill: true, extendLeft: false, extendRight: false, log: false, reverse: false };
 
 export const FIB_LIMITS = { maxLevels: 24, maxAbs: 1000 };
 const NEW_LEVEL_COLOR = '#8E8A82';

@@ -166,11 +166,12 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const POINT_KEYS = ['p1', 'p2', 'p3'];
 
 export class DrawingLayer {
-  constructor({ formatPrice, onToolChange, onSelect, onHistoryChange, theme, styleFor }) {
+  constructor({ formatPrice, onToolChange, onSelect, onHistoryChange, onReveal, theme, styleFor }) {
     this.formatPrice = formatPrice;
     this.onToolChange = onToolChange;
     this.onSelect = onSelect;
     this.onHistoryChange = onHistoryChange;
+    this.onReveal = onReveal; // hidden drawings are shown again because one is being added
     this.styleFor = styleFor; // tool -> the look its new drawings start with (a saved default, templates.js), or null
     this.theme = theme || { bg: '#0F1012', text: '#D9D5CD' };
     this.items = [];
@@ -192,6 +193,7 @@ export class DrawingLayer {
     const saved = settings.get('magnet', 'off');
     this.magnet = MAGNET_MODES.includes(saved) ? saved : 'off';
     this.symbolSize = sizeStore.load();
+    this.hidden = settings.get('drawingsHidden', false) === true; // every drawing hidden (setHidden)
     this.focusText = false;      // a symbol was just placed: the draw bar should focus its label box
     this.hint = null;            // { time, price }: where the magnet is snapping right now
     this.shift = false;          // Shift is held: lines being placed or dragged snap to horizontal
@@ -260,11 +262,33 @@ export class DrawingLayer {
 
   setTool(tool) {
     this.clearMeasurement();
+    if (tool !== 'cursor') this._reveal();
     this.tool = tool;
     this.pending = null;
     if (tool !== 'cursor') this.select(null);
     this.onHistoryChange?.();
     this._request?.();
+  }
+
+  /**
+   * Hides or shows every drawing of this chart (#105). Hidden drawings can't be selected, dragged, erased
+   * or undone, and lose their price tags; they stay saved.
+   */
+  setHidden(on) {
+    if (this.hidden === !!on) return;
+    this.hidden = !!on;
+    if (this.hidden) {
+      if (this.pending || this.tool !== 'cursor') { this.pending = null; this._finishTool(); }
+      this.select(null);
+    }
+    this._changed(false);
+  }
+
+  /** A new drawing must be visible: shows the hidden ones again, on every chart (onReveal). */
+  _reveal() {
+    if (!this.hidden) return;
+    this.setHidden(false);
+    this.onReveal?.();
   }
 
   get selected() { return this.items.find((d) => d.id === this.selectedId) || null; }
@@ -287,6 +311,7 @@ export class DrawingLayer {
     if (!this.key || !this.series || !Number.isFinite(price) || !Number.isFinite(time)
       || this.tool !== 'cursor' || this.pending || this.drag || this.erasing || this.measuring) return false;
     this._syncStored();
+    this._reveal();
     this.clearMeasurement();
     const p = { time, price };
     const item = { id: crypto.randomUUID(), type: 'hline', p1: p, p2: { ...p },
@@ -419,23 +444,23 @@ export class DrawingLayer {
   }
 
   get canUndo() {
-    return !this.drag && (!!this.pending || (!!this.key && !!this._histories.get(this.key)?.undo.length));
+    return !this.drag && !this.hidden && (!!this.pending || (!!this.key && !!this._histories.get(this.key)?.undo.length));
   }
 
   get canRedo() {
-    return !this.drag && !this.pending && !!this.key && !!this._histories.get(this.key)?.redo.length;
+    return !this.drag && !this.hidden && !this.pending && !!this.key && !!this._histories.get(this.key)?.redo.length;
   }
 
   /** Takes back the last change to this chart's drawings (Ctrl+Z). A drawing being placed is dropped first. */
   undo() {
-    if (this.drag) return false;
+    if (this.drag || this.hidden) return false;
     if (this.pending) return this.cancel();
     return this._travel('undo', 'redo');
   }
 
   /** Puts back what undo took back (Ctrl+Y, Ctrl+Shift+Z). */
   redo() {
-    if (this.drag || this.pending) return false;
+    if (this.drag || this.pending || this.hidden) return false;
     return this._travel('redo', 'undo');
   }
 
@@ -499,7 +524,7 @@ export class DrawingLayer {
       h.last = now;
       store.save(this.key, now);
     }
-    this._axisViews = this.items.filter((d) => d.type === 'hline' || d.type === 'hray').map((d) => ({
+    this._axisViews = this.shown.filter((d) => d.type === 'hline' || d.type === 'hray').map((d) => ({
       coordinate: () => this.series?.priceToCoordinate(d.p1.price) ?? -1000,
       text: () => this.formatPrice(d.p1.price),
       textColor: () => '#FFFFFF',
@@ -510,6 +535,9 @@ export class DrawingLayer {
     this.onHistoryChange?.();
     this._request?.();
   }
+
+  /** The drawings on screen: all of them, or none while they are hidden. */
+  get shown() { return this.hidden ? [] : this.items; }
 
   _finishTool() {
     this.tool = 'cursor';
@@ -850,7 +878,7 @@ export class DrawingLayer {
   hitTest(x, y, { filter, topmost = false, boxMargin = 0 } = {}) {
     if (!this.series || !this.chart) return null;
     let best = null, bestD = HIT_PX;
-    for (const d of this.items) {
+    for (const d of this.shown) {
       if (filter && !filter(d)) continue;
       const dist = this._distance(d, x, y, boxMargin);
       if (dist != null && dist <= (topmost ? HIT_PX : bestD)) { best = d.id; bestD = dist; }
@@ -954,8 +982,8 @@ export class DrawingLayer {
   // --- rendering --------------------------------------------------------------
   _draw(target) {
     if (!this.series || !this.chart) return;
+    const list = this.pending ? [...this.shown, this.pending] : this.shown;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-      const list = this.pending ? [...this.items, this.pending] : this.items;
       for (const d of list) {
         ctx.save();
         try { this._drawItem(ctx, d, mediaSize, d === this.pending || d.id === this.selectedId); } catch { /* skip */ }
@@ -979,7 +1007,6 @@ export class DrawingLayer {
     // TradingView's volume-profile example paints in bitmap space so the bars stay crisp on HiDPI.
     if (typeof target.useBitmapCoordinateSpace !== 'function') return; // test doubles only implement media space
     target.useBitmapCoordinateSpace((scope) => {
-      const list = this.pending ? [...this.items, this.pending] : this.items;
       for (const d of list) {
         if (d.type !== 'vprofile') continue;
         const ctx = scope.context;
@@ -1065,9 +1092,10 @@ export class DrawingLayer {
     const x1 = this._x(d.p1.time), x2 = this._x(d.p2.time);
     if (x1 == null || x2 == null) return null;
     const cfg = fibOf(d);
+    const [from, to] = cfg.reverse ? [d.p2, d.p1] : [d.p1, d.p2];
     const levels = [];
     for (const lv of activeLevels(cfg)) {
-      const price = levelPrice(d.p1.price, d.p2.price, lv.value, cfg.log);
+      const price = levelPrice(from.price, to.price, lv.value, cfg.log);
       const y = this._y(price);
       if (y != null) levels.push({ ...lv, price, y });
     }

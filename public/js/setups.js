@@ -117,6 +117,7 @@ export const EXPORTED = Object.freeze({
   'wickline.symbolSize': finite,
   'wickline.paneSize': (v) => (Number.isFinite(v) && v >= 0.02 && v <= 20 ? v : BAD), // height of a new indicator's pane
   'wickline.magnet': text(16),
+  'wickline.drawingsHidden': bool,
   'wickline.toolGroups': stringMap,
   'wickline.favoriteTools': listOf(text(32)),
   'wickline.tfFavorites': listOf(text(16)),
@@ -131,6 +132,7 @@ export const EXPORTED = Object.freeze({
   'wickline.lang': (v) => (typeof v === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(v) ? v : BAD),
   'wickline.chartTimeZone': (v) => (typeof v === 'string' && /^[\w/+-]{1,64}$/.test(v) ? v : BAD),
   'wickline.futureBars': (v) => (Number.isFinite(v) && v >= 0 && v <= 500 ? v : BAD),
+  'wickline.rangeBar': bool,
   'wickline.extHours': bool,
   'wickline.overnight': bool,
   'wickline.sessionShade': bool,

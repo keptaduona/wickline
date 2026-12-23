@@ -8,7 +8,7 @@ import { addLevel, fibOf, formatLevel, FIB_LIMITS, parseLevel, removeLevel, setL
 /** Options in the order the panel lists them, with the text key of each. */
 const OPTION_ROWS = [
   ['trend', 'fib.trend'], ['showLevel', 'fib.showLevel'], ['showPrice', 'fib.showPrice'], ['fill', 'fib.fill'],
-  ['extendLeft', 'fib.extendLeft'], ['extendRight', 'fib.extendRight'], ['log', 'fib.log'],
+  ['extendLeft', 'fib.extendLeft'], ['extendRight', 'fib.extendRight'], ['reverse', 'fib.reverse'], ['log', 'fib.log'],
 ];
 
 const panel = { el: null, id: null, cfg: null, onChange: null, onReset: null };

@@ -551,6 +551,7 @@ export class ChartView {
       onToolChange: (t) => this.hooks.onToolChange?.(this, t),
       onSelect: (d) => this.showDrawBar(d),
       onHistoryChange: () => this.hooks.onDrawingHistory?.(this),
+      onReveal: () => this.hooks.onDrawingsReveal?.(this),
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
       styleFor: (tool) => templates.defaultStyle(tool),
     });
