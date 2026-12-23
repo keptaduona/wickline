@@ -78,7 +78,7 @@ if (!process.versions.electron) {
         v.bars = Array.from({length: 220}, (_, i) => ({time: 1700000000 + i * 86400, open: 100 + i * .12 + Math.sin(i / 5) * 6,
           high: 104 + i * .12 + Math.sin(i / 5) * 6, low: 97 + i * .12 + Math.sin(i / 5) * 6,
           close: 102 + i * .12 + Math.sin(i / 5) * 6, volume: 1000 + i * 20}));
-        v.meta = { precision: 2, tzOffset: 0, name: 'Synthetic UI data' }; v.renderAll(true); v.updateTitle();
+        v.meta = { precision: 2, tzOffset: 0, name: 'Synthetic UI data' }; v.drawings.setContext(v.state.symbol, 3600); v.renderAll(true); v.updateTitle();
         v.showError(null); v.q('.overlay.loading').hidden = true; })()`);
       await frames();
     };

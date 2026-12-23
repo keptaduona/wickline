@@ -46,7 +46,7 @@ if (!process.versions.electron) {
       const url = new URL(details.url);
       callback({ cancel: url.origin !== origin || (url.pathname.startsWith('/api/') && url.pathname !== '/api/health') });
     });
-    const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { backgroundThrottling: false } });
+    const win = new BrowserWindow({ width: 1400, height: 900, show: false, webPreferences: { backgroundThrottling: false, offscreen: true } });
     const errors = [];
     win.webContents.on('console-message', (event) => {
       if (event.level === 'error' && !/Failed to load resource|ERR_ABORTED/.test(event.message)) errors.push(event.message);
