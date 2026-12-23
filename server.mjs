@@ -19,7 +19,7 @@ import { parseFeed, buildNameIndex, buildStories, rankStories, CRYPTO } from './
 import { parseFomc, shapeEcon, shapeEarnings } from './lib/calendar.mjs';
 import { MARKETS, MARKET_ORDER, FX_FALLBACK, usCountries, quoteCapUsd, shapeIntlEarnings, shapeListings, mergeMarkets } from './lib/markets.mjs';
 import { HEATMAP_MARKETS, heatmapMarket, marketStocks } from './lib/heatmap-markets.mjs';
-import { vciBars, vciGranularity, vciListing, vciMeta, vciQuotes, VCI_TZ_OFFSET } from './lib/vci.mjs';
+import { vciBars, vciGranularity, vciListing, vciMeta, vciQuotes, VCI_TZ_OFFSET, VCI_CHART_HOSTS, VCI_SITE_ORIGIN, fetchVciChartHosts } from './lib/vci.mjs';
 import { metalFutures } from './lib/search-aliases.mjs';
 import { optionsQuery, optionsBody } from './lib/options.mjs';
 import { communityFile, isCommunityPath } from './lib/community.mjs';
@@ -125,7 +125,11 @@ async function yahooGet(pathAndQuery, ttlMs) {
 // Vietcap (VCI): Vietnamese candles for HOSE, HNX, UPCOM and the VN indices (lib/vci.mjs maps
 // them). Its API only answers requests that look like they come from its own site, which a
 // browser page cannot fake, so the app asks this server instead.
-const VCI_BASE = 'https://trading.vietcap.com.vn';
+const VCI_BASE = VCI_SITE_ORIGIN;
+// The chart endpoint is served identically by api.vietcap.com.vn (a different
+// CDN pool, see VCI_CHART_HOSTS in lib/vci.mjs). Some networks get 403 from
+// trading.'s pool while api. answers fine (and vice versa), so chart requests
+// try both hosts before failing.
 const VCI_LIST_URL = 'https://ai.vietcap.com.vn/api/get_all_tickers';
 const VCI_HEADERS = {
   'User-Agent': UA, Accept: 'application/json, text/plain, */*', 'Content-Type': 'application/json',
@@ -138,14 +142,18 @@ async function vciFetch(url, init) {
   const data = await r.json().catch(() => null);
   if (!r.ok || !data) {
     const err = new Error(`VCI HTTP ${r.status}`);
-    err.status = r.status === 404 || r.status === 403 ? r.status : 502; // 403: Vietcap blocks the caller's region
+    err.status = r.status === 400 || r.status === 403 || r.status === 404 ? r.status : 502; // 400/403: that CDN pool refuses this caller (chart tries the other host first)
     throw err;
   }
   return data;
 }
 
-/** Candles ending at `to` (unix seconds): VCI ignores `from` and returns `countBack` bars. */
-function vciChart(symbol, tf, to, count) {
+/**
+ * Candles ending at `to` (unix seconds): VCI ignores `from` and returns `countBack` bars.
+ * Tries each chart host in turn: a 403/5xx/timeout from one pool (trading.) is
+ * often answered fine by the other (api.), so only fail when every host does.
+ */
+async function vciChart(symbol, tf, to, count) {
   const timeFrame = vciGranularity(tf);
   if (!timeFrame) {
     const err = new Error('unsupported timeframe');
@@ -154,10 +162,11 @@ function vciChart(symbol, tf, to, count) {
   }
   const end = Number.isFinite(to) && to > 0 ? Math.floor(to) : Math.floor(Date.now() / 1000);
   const countBack = Math.max(1, Math.min(5000, Math.floor(count) || 1000));
-  return vciFetch(`${VCI_BASE}/api/chart/OHLCChart/gap-chart`, {
-    method: 'POST', headers: VCI_HEADERS,
-    body: JSON.stringify({ symbols: [symbol], from: end - countBack * 86400, to: end, timeFrame, countBack }), // VCI ignores `from`: it returns countBack bars
-  });
+  const body = JSON.stringify({ symbols: [symbol], from: end - countBack * 86400, to: end, timeFrame, countBack }); // VCI ignores `from`: it returns countBack bars
+  // Origin/Referer name trading. on both hosts: api. accepts them, and a
+  // mismatched pair only adds a variable when a pool starts refusing.
+  const chartFetch = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(12000) });
+  return fetchVciChartHosts(chartFetch, VCI_CHART_HOSTS, body, VCI_HEADERS);
 }
 
 /** Every listed Vietnamese instrument, cached for six hours (it changes rarely). */

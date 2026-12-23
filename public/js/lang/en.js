@@ -411,7 +411,7 @@ export default {
   'hist.set.removed': 'Key removed.',
   'td.needsKey': 'Stocks, ETFs, forex and indices need a free Twelve Data key on this site (crypto works without one).',
   'vci.needsServer': 'Vietnam data (VCI) needs the Wickline server.',
-  'vci.blocked': 'Vietcap blocks chart data from your region. Set a proxy in Settings, Network proxy, to load Vietnam charts.',
+  'vci.blocked': 'Vietcap rejected this connection. Set a proxy in Settings, Network proxy, whose exit Vietcap accepts, to load Vietnam charts.',
   'td.unavailable': '{ticker} isn\'t available from Twelve Data. Futures and some indices need the optional server.',
   'theme.title': 'Theme and colors',
   'theme.editing': 'Editing the {mode} theme of {preset}',

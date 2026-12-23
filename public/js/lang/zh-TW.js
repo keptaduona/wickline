@@ -409,7 +409,7 @@ export default {
   'hist.set.removed': '金鑰已移除。',
   'td.needsKey': '在本網站查看股票、ETF、外匯與指數需要免費的 Twelve Data 金鑰（加密貨幣不需金鑰）。',
   'vci.needsServer': '越南資料（VCI）需要 Wickline 伺服器。',
-  'vci.blocked': 'Vietcap 封鎖了你所在地區的圖表資料。請在設定中設定網路代理以載入越南圖表。',
+  'vci.blocked': 'Vietcap 拒絕了此連線。請在設定中設定網路代理，使其出口被 Vietcap 接受後即可載入越南圖表。',
   'td.unavailable': 'Twelve Data 未提供 {ticker}。期貨與部分指數需要選用的伺服器。',
   'theme.title': '主題與顏色',
   'theme.editing': '正在編輯{preset}的{mode}主題',
