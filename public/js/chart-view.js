@@ -539,6 +539,7 @@ export class ChartView {
     this.flushTimer = null;
     this.lastFlush = 0;
     this.lastTickAt = 0;
+    this.tickBars = new Set(); // times of the bars started by a live trade (applyBars)
     this.destroyed = false;
     this.replay = null;          // { all, idx, clock, playing, speed, timer } while replaying
     this.replayPick = false;     // choosing the replay's first candle
@@ -2327,6 +2328,7 @@ export class ChartView {
         }
       }
       this.bars = bars;
+      this.tickBars.clear();
       if (this.replay) { this.resumeReplayOn(bars); if (this.replay) this.replay.more = !!windowMore; }
       this.feed = f;
       this.main.applyOptions({ priceFormat: this.priceFormat() });
@@ -2646,6 +2648,7 @@ export class ChartView {
     } else if (bucket > last.time) {
       const instant = Number.isFinite(utcTime) ? utcTime : time - (Number.isFinite(this.meta.tzOffset) ? this.meta.tzOffset : 0);
       this.bars.push({ time: bucket, utcTime: instant + bucket - time, open: price, high: price, low: price, close: price, volume });
+      this.tickBars.add(bucket);
       this.markDirty(n);
     }
     this.lastTickAt = Date.now();
@@ -2669,17 +2672,24 @@ export class ChartView {
     }
     const lastNew = newBars[newBars.length - 1].time;
     const times = new Set(newBars.map((b) => b.time));
+    for (const t of times) this.tickBars.delete(t); // official now
     // 24/5: the overnight history comes 15 minutes late, after candles built from live trades, so official
     // bars can be missing among them (the feed says when: lateBars). Then take the official tail too.
+    // The same for a daily bar that Yahoo first sent without a close.
     const end = this.bars[this.bars.length - 1].time;
     const late = !!this.feed?.lateBars && newBars.some((b) => b.time < end && this.indexOfTime(b.time) < 0);
+    // A day the chart has and this answer lacks (its close went missing at Yahoo) stays, unless live
+    // trades started it: futures on a Sunday evening count for Monday.
+    const kept = this.feed?.lateBars && this.tf.id === '1D'
+      ? this.bars.filter((b) => b.time >= first && b.time <= lastNew && !times.has(b.time) && !this.tickBars.has(b.time)) : [];
+    for (const b of kept) times.add(b.time);
 
     for (let i = this.bars.length - 1; i >= 0 && this.bars[i].time >= first; i--) {
       const t = this.bars[i].time;
       if (late || (t <= lastNew && !times.has(t))) {
         // Bars built from ticks don't line up with the official ones: take the official tail.
         const ahead = this.bars.filter((b) => b.time > lastNew);
-        this.bars = this.bars.filter((b) => b.time < first).concat(newBars.map((b) => ({ ...b })), ahead);
+        this.bars = this.bars.filter((b) => b.time < first).concat([...newBars.map((b) => ({ ...b })), ...kept].sort((a, b) => a.time - b.time), ahead);
         this.renderAll(false);
         return;
       }

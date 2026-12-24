@@ -270,6 +270,65 @@ export function pendingClose(m, ts, tfCfg, off = 0) {
 }
 
 /**
+ * Rows of a daily (or longer) answer that still have no close, among the newest 7: Yahoo can leave a
+ * finished day without one through the whole next session, and that day was then missing from the
+ * chart (issue #113). Each as { i, from, to }: its row and the UTC seconds it covers. The newest row
+ * is left out while pendingClose knows its close, or when it has no prices at all (not traded yet).
+ */
+export function closeGaps(json, tfCfg) {
+  const res = json?.chart?.result?.[0];
+  const ts = res?.timestamp, q = res?.indicators?.quote?.[0];
+  if (!tfCfg.daily || !ts?.length || !q) return [];
+  const m = res.meta || {}, last = ts.length - 1;
+  const gaps = [];
+  for (let i = Math.max(0, last - 6); i <= last; i++) {
+    if (q.close?.[i] != null) continue;
+    if (i === last && (q.open?.[i] == null || pendingClose(m, ts[i], tfCfg, m.gmtoffset || 0) != null)) continue;
+    // 30-minute bars go back 60 days.
+    if (Number.isFinite(m.regularMarketTime) && m.regularMarketTime - ts[i] > 55 * DAY) continue;
+    const next = ts[i + 1] ?? ts[i] + tfCfg.spacing;
+    // A futures day ends at 17:00; its evening trades belong to the next day.
+    const future = m.instrumentType === 'FUTURE' && tfCfg.interval === '1d';
+    gaps.push({ i, from: ts[i], to: future ? Math.min(next, ts[i] + 17 * 3600) : next });
+  }
+  return gaps;
+}
+
+/** A copy of a daily answer with those rows completed from its 30-minute bars: what Yahoo did send stays. */
+export function fillCloses(json, gaps, minutes) {
+  const mr = minutes?.chart?.result?.[0], mq = mr?.indicators?.quote?.[0];
+  if (!mr?.timestamp || !mq) return json;
+  const res = json.chart.result[0], q = res.indicators.quote[0];
+  const quote = { ...q };
+  for (const k of ['open', 'high', 'low', 'close', 'volume']) quote[k] = [...(q[k] || [])];
+  for (const { i, from, to } of gaps) {
+    // Yahoo adds a live point outside the asked range, so check every bar's time.
+    const at = mr.timestamp.flatMap((t, k) => (t >= from && t < to && [mq.open, mq.high, mq.low, mq.close].every((v) => v?.[k] != null) ? [k] : []));
+    if (!at.length) continue; // a holiday
+    quote.open[i] ??= mq.open[at[0]];
+    quote.high[i] ??= Math.max(...at.map((k) => mq.high[k]));
+    quote.low[i] ??= Math.min(...at.map((k) => mq.low[k]));
+    quote.volume[i] ??= at.reduce((sum, k) => sum + (mq.volume?.[k] || 0), 0);
+    quote.close[i] = Math.min(quote.high[i], Math.max(quote.low[i], mq.close[at[at.length - 1]]));
+  }
+  return { chart: { ...json.chart, result: [{ ...res, indicators: { ...res.indicators, quote: [quote] } }] } };
+}
+
+/** A daily answer with its missing closes filled in. The extra request is made only when one is missing. */
+async function withCloses(symbol, tfCfg, json) {
+  const gaps = closeGaps(json, tfCfg);
+  if (!gaps.length) return json;
+  const p = new URLSearchParams({ interval: '30m', includePrePost: 'false', period1: String(gaps[0].from), period2: String(gaps[gaps.length - 1].to) });
+  let timer;
+  const minutes = await Promise.race([
+    yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${p}`, 600e3).catch(() => null),
+    new Promise((r) => { timer = setTimeout(() => r(null), 4000); }), // slow: show the chart, the next refresh has it
+  ]);
+  clearTimeout(timer);
+  return minutes ? fillCloses(json, gaps, minutes) : json;
+}
+
+/**
  * A spark answer's quote: the last regular price, its % change on the session before, and what a
  * live trade is measured against. prevClose is the close before the session that price is from;
  * lastClose is that price itself, the base for trades of a newer session (pre-market, overnight),
@@ -407,7 +466,7 @@ async function yahooChart(symbol, tf, live, prepost = false, overnight = false, 
     return normalizeChart(minute, { spacing: 60, aggregate: size > 60 ? size : 0 });
   };
   if (fromMinutes && /^[A-Z.]{1,6}\d{6}[CP]\d{8}$/.test(symbol)) return minutes();
-  const json = await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${params}`, live ? 8000 : 60000);
+  const json = await withCloses(symbol, cfg, await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${params}`, live ? 8000 : 60000));
   const out = normalizeChart(json, { ...cfg, prepost: prepost && !cfg.daily });
   noteYahoo(symbol, cfg, prepost && !cfg.daily, out, live);
   if (fromMinutes && !out.bars.length && out.meta.type === 'OPTION') return { ...out, bars: (await minutes()).bars };
@@ -466,7 +525,7 @@ async function freshenTail(symbol, cfg, json, out, prepost) {
       interval: cfg.interval, includePrePost: prepost && !cfg.daily ? 'true' : 'false',
       period1: String(Math.floor(lastUtc - 10 * DAY)), period2: String(Math.floor(Date.now() / 60000) * 60),
     });
-    const fresh = normalizeChart(await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${p}`, 60000), { ...cfg, prepost: prepost && !cfg.daily });
+    const fresh = normalizeChart(await withCloses(symbol, cfg, await yahooGet(`/v8/finance/chart/${encodeURIComponent(symbol)}?${p}`, 60000)), { ...cfg, prepost: prepost && !cfg.daily });
     if (!fresh.bars.length || fresh.bars[fresh.bars.length - 1].time <= last.time) return out;
     return { ...out, bars: spliceFreshTail(out.bars, fresh.bars) };
   } catch {

@@ -638,7 +638,9 @@ class YahooFeed {
     if (!this.server) this.ext = this.night = false;
     const res = this.server ? await getJson(this.url(false), this.chartInit()) : await tdBars(this.ticker, this.tf);
     this.night = this.night && res.meta?.overnight === true; // no key, not a US stock: overnight trades stay a price line
-    this.lateBars = this.night; // its official overnight bars come after the live ones (chart-view applyBars)
+    // Official bars that can come after newer ones (chart-view applyBars): the overnight ones, and a
+    // day Yahoo sent without a close at first (issue #113).
+    this.lateBars = this.night || (this.server && !!this.tf.daily);
     if (!this.server) {
       this.canLoadMore = res.full;
       const name = (await usNames()).get(this.ticker);
