@@ -7,6 +7,7 @@ import { t } from './i18n.js';
 
 export const FAVORITE_TOOLS_KEY = 'favoriteTools';
 export const FAVORITE_POSITION_KEY = 'favoriteToolsPosition';
+export const FAVORITE_VISIBLE_KEY = 'favoriteToolsVisible';
 export const DEFAULT_POSITION = { x: 16, y: 64 };
 
 /** Only drawing tools (not the cursor or actions); keep their saved order, without repeats. */
@@ -39,6 +40,8 @@ export class FavoriteToolsState {
     this.listeners = new Set();
     this.tools = cleanFavorites(storage.get(FAVORITE_TOOLS_KEY, []));
     this.position = cleanPosition(storage.get(FAVORITE_POSITION_KEY, null));
+    // Existing profiles keep their bar; only an explicit false hides it.
+    this.visible = storage.get(FAVORITE_VISIBLE_KEY, true) !== false;
     this.onStorage = (e) => {
       if (e.key === null || e.key === `wickline.${FAVORITE_TOOLS_KEY}`) {
         this.tools = cleanFavorites(storage.get(FAVORITE_TOOLS_KEY, []));
@@ -47,6 +50,10 @@ export class FavoriteToolsState {
       if (e.key === null || e.key === `wickline.${FAVORITE_POSITION_KEY}`) {
         this.position = cleanPosition(storage.get(FAVORITE_POSITION_KEY, null));
         this.notify('position');
+      }
+      if (e.key === null || e.key === `wickline.${FAVORITE_VISIBLE_KEY}`) {
+        this.visible = storage.get(FAVORITE_VISIBLE_KEY, true) !== false;
+        this.notify('visibility');
       }
     };
     events?.addEventListener('storage', this.onStorage);
@@ -67,6 +74,12 @@ export class FavoriteToolsState {
     this.position = cleanPosition(position);
     this.storage.set(FAVORITE_POSITION_KEY, this.position);
     this.notify('position');
+  }
+
+  toggleVisible() {
+    this.visible = this.storage.get(FAVORITE_VISIBLE_KEY, true) === false;
+    this.storage.set(FAVORITE_VISIBLE_KEY, this.visible);
+    this.notify('visibility');
   }
 
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -135,7 +148,7 @@ export class FavoriteToolsBar {
     // On narrow screens the chart layout itself can scroll vertically; keep the bar in view.
     this.onScroll = () => this.place();
     host.addEventListener('scroll', this.onScroll, { passive: true });
-    this.unsubscribe = state.onChange((kind) => { if (kind === 'tools') this.render(); else this.place(); });
+    this.unsubscribe = state.onChange((kind) => { if (kind === 'tools' || kind === 'visibility') this.render(); else this.place(); });
     this.observer = new ResizeObserver(() => this.place());
     this.observer.observe(host);
     this.observer.observe(this.el);
@@ -143,8 +156,10 @@ export class FavoriteToolsBar {
   }
 
   render() {
-    if (!this.state.tools.length) this.endDrag();
-    this.el.hidden = !this.state.tools.length;
+    // Hiding cancels an unfinished gesture, without overwriting the saved position.
+    if (!this.state.visible) this.endDrag({ save: false });
+    else if (!this.state.tools.length) this.endDrag();
+    this.el.hidden = !this.state.tools.length || !this.state.visible;
     const focus = this.list.contains(document.activeElement) ? document.activeElement.dataset.tool : null;
     const scroll = this.list.scrollLeft;
     this.list.innerHTML = this.state.tools.map((id) => `<button type="button" data-tool="${id}" title="${esc(this.titleOf(id))}" aria-label="${esc(this.titleOf(id))}">${this.icons[id]}</button>`).join('');
@@ -172,13 +187,13 @@ export class FavoriteToolsBar {
     this.el.style.top = `${this.shownPosition.y + this.host.scrollTop}px`;
   }
 
-  endDrag() {
+  endDrag({ save = true } = {}) {
     if (!this.drag) return;
     const id = this.drag.id;
     this.drag = null;
     this.el.classList.remove('dragging');
     if (this.grip.hasPointerCapture(id)) this.grip.releasePointerCapture(id);
-    this.state.setPosition(this.shownPosition);
+    if (save) this.state.setPosition(this.shownPosition);
   }
 
   destroy() {

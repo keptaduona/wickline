@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': '그리기 실행 취소 (Ctrl/Cmd+Z)',
   'app.hdr.redo': '그리기 다시 실행 (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': '즐겨찾는 그리기 도구',
+  'draw.favorites.show': '즐겨찾는 그리기 도구 모음 표시',
+  'draw.favorites.hide': '즐겨찾는 그리기 도구 모음 숨기기',
   'draw.favorites.add': '{tool} 즐겨찾기에 추가',
   'draw.favorites.remove': '{tool} 즐겨찾기에서 제거',
   'draw.favorites.move': '드래그하여 이동',
