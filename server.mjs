@@ -315,9 +315,10 @@ export function fillCloses(json, gaps, minutes) {
 }
 
 /** A daily answer with its missing closes filled in. The extra request is made only when one is missing. */
+const noMinutes = new Map(); // symbol → when its 30-minute bars failed or were slow: asked again a minute later
 async function withCloses(symbol, tfCfg, json) {
   const gaps = closeGaps(json, tfCfg);
-  if (!gaps.length) return json;
+  if (!gaps.length || Date.now() - (noMinutes.get(symbol) ?? 0) < 60e3) return json;
   const p = new URLSearchParams({ interval: '30m', includePrePost: 'false', period1: String(gaps[0].from), period2: String(gaps[gaps.length - 1].to) });
   let timer;
   const minutes = await Promise.race([
@@ -325,7 +326,10 @@ async function withCloses(symbol, tfCfg, json) {
     new Promise((r) => { timer = setTimeout(() => r(null), 4000); }), // slow: show the chart, the next refresh has it
   ]);
   clearTimeout(timer);
-  return minutes ? fillCloses(json, gaps, minutes) : json;
+  if (minutes) return fillCloses(json, gaps, minutes);
+  if (noMinutes.size > 1000) noMinutes.clear();
+  noMinutes.set(symbol, Date.now());
+  return json;
 }
 
 /**

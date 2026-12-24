@@ -87,6 +87,9 @@ test('the server sends the day, with one extra request', async () => {
     assert.equal(asked.filter((u) => u.searchParams.get('interval') === '30m').length, 1, 'kept for the next refresh');
     halfHours = false;
     assert.deepEqual(days((await get('AMD')).bars), [18, 21, 23], 'no half hours: the rest of the chart still comes');
+    const failed = asked.filter((u) => u.searchParams.get('interval') === '30m').length;
+    assert.deepEqual(days((await get('AMD', true)).bars), [18, 21, 23]);
+    assert.equal(asked.filter((u) => u.searchParams.get('interval') === '30m').length, failed, 'a failed request waits a minute');
   } finally {
     globalThis.fetch = real;
     server.closeAllConnections?.();
