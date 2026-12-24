@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': '描画を元に戻す (Ctrl/Cmd+Z)',
   'app.hdr.redo': '描画をやり直す (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': 'お気に入りの描画ツール',
+  'draw.favorites.show': 'お気に入りの描画ツールバーを表示',
+  'draw.favorites.hide': 'お気に入りの描画ツールバーを非表示',
   'draw.favorites.add': '{tool}をお気に入りに追加',
   'draw.favorites.remove': '{tool}をお気に入りから削除',
   'draw.favorites.move': 'ドラッグして移動',

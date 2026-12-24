@@ -140,7 +140,7 @@ ok('unknown keys, apiBase, API keys and proxy settings are stripped, and counted
 ok('a wrong type for a known key refuses the file; bad list items are dropped', () => {
   for (const [k, v] of [['wickline.theme', 'blue'], ['wickline.workspace', []], ['wickline.scripts', {}], ['wickline.alerts', 'x'],
     ['wickline.extHours', 'yes'], ['wickline.futureBars', 9999], ['wickline.lang', 'constructor'], ['wickline.chartTimeZone', '<b>'],
-    ['wickline.toolGroups', null], ['wickline.symbolSize', '12'], ['wickline.drawings.X', {}]]) {
+    ['wickline.toolGroups', null], ['wickline.symbolSize', '12'], ['wickline.drawings.X', {}], ['wickline.favoriteToolsVisible', 'false']]) {
     assert.equal(code(() => readSetupsFile(file({ [k]: v }))), 'bad', k);
   }
   const r = readSetupsFile(file({
@@ -148,11 +148,13 @@ ok('a wrong type for a known key refuses the file; bad list items are dropped', 
     'wickline.scripts': [{ id: 's', name: 'n', code: 1 }, { id: 'ok', name: 'n', code: 'plot(close)' }],
     'wickline.alerts': [{ id: 'a', symbol: 'S', condition: 'sideways', price: 1 }, { id: 'b', symbol: 'S', condition: 'cross', price: 1, line: 'x', message: 7 }],
     'wickline.favoriteTools': ['trend', 7],
+    'wickline.favoriteToolsVisible': false,
   }));
   assert.deepEqual(r.data['wickline.drawings.X'], [{ type: 'hline' }]);
   assert.deepEqual(r.data['wickline.scripts'].map((s) => s.id), ['ok']);
   assert.deepEqual(r.data['wickline.alerts'].map((a) => [a.id, a.message, a.line.style, a.active]), [['b', '', 'dashed', false]]);
   assert.deepEqual(r.data['wickline.favoriteTools'], ['trend']);
+  assert.equal(r.data['wickline.favoriteToolsVisible'], false);
   assert.equal(r.skipped, 7);
 });
 

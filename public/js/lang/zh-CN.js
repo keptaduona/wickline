@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': '撤销绘图 (Ctrl/Cmd+Z)',
   'app.hdr.redo': '重做绘图 (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': '常用绘图工具',
+  'draw.favorites.show': '显示收藏绘图工具栏',
+  'draw.favorites.hide': '隐藏收藏绘图工具栏',
   'draw.favorites.add': '收藏{tool}',
   'draw.favorites.remove': '取消收藏{tool}',
   'draw.favorites.move': '拖动以移动',

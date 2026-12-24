@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': 'Annuler le dessin (Ctrl/Cmd+Z)',
   'app.hdr.redo': 'Rétablir le dessin (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': 'Outils de dessin favoris',
+  'draw.favorites.show': 'Afficher la barre de dessin des favoris',
+  'draw.favorites.hide': 'Masquer la barre de dessin des favoris',
   'draw.favorites.add': 'Ajouter {tool} aux favoris',
   'draw.favorites.remove': 'Retirer {tool} des favoris',
   'draw.favorites.move': 'Faire glisser pour déplacer',

@@ -5,6 +5,8 @@ export default {
   'app.hdr.undo': 'Undo drawing (Ctrl/Cmd+Z)',
   'app.hdr.redo': 'Redo drawing (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': 'Favorite drawing tools',
+  'draw.favorites.show': 'Show favorite drawing toolbar',
+  'draw.favorites.hide': 'Hide favorite drawing toolbar',
   'draw.favorites.add': 'Add {tool} to favorites',
   'draw.favorites.remove': 'Remove {tool} from favorites',
   'draw.favorites.move': 'Drag to move',
