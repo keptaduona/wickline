@@ -125,6 +125,9 @@ let magnetMode = MAGNET_MODES.includes(store.get('magnet', 'off')) ? store.get('
 // Hide button: an eye, struck through while every drawing is hidden.
 const hideIcon = (hidden) => svg(`<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" ${S}/><circle cx="12" cy="12" r="2.8" ${S}/>${hidden ? `<path d="M4 20L20 4" ${S}/>` : ''}`);
 let drawingsHidden = store.get('drawingsHidden', false) === true;
+// Lock button: a padlock, open while drawings can be moved.
+const lockIcon = (locked) => svg(`<rect x="5" y="11" width="14" height="9" rx="1.5" ${S}/><path d="${locked ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V8a4 4 0 0 1 7.7-1.5'}" ${S}/>`);
+let drawingsLocked = store.get('drawingsLocked', false) === true;
 const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', vprofile: 'Alt+P', pencil: 'Alt+D', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
 const TOOL_GROUPS = [
   { id: 'cursor', tools: ['cursor'] },
@@ -1176,6 +1179,7 @@ function renderToolbar() {
     </div>`;
   }).join('') + `<div class="tool-sep"></div>
     <button id="magnet-btn" class="${magnetMode === 'off' ? '' : 'on'}" title="${esc(MAGNET_LABEL[magnetMode])}" aria-label="${esc(MAGNET_LABEL[magnetMode])}">${magnetIcon(magnetMode)}</button>
+    <button id="lock-drawings" class="${drawingsLocked ? 'on' : ''}" aria-pressed="${drawingsLocked}" title="${esc(t(drawingsLocked ? 'app.tool.unlockAll' : 'app.tool.lockAll'))}" aria-label="${esc(t(drawingsLocked ? 'app.tool.unlockAll' : 'app.tool.lockAll'))}">${lockIcon(drawingsLocked)}</button>
     <button id="hide-drawings" class="${drawingsHidden ? 'on' : ''}" aria-pressed="${drawingsHidden}" title="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}" aria-label="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}">${hideIcon(drawingsHidden)}</button>
     <button id="clear-drawings" title="${esc(t('app.tool.clearAll'))}" aria-label="${esc(t('app.tool.clearAll'))}">${svg(`<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" ${S}/>`)}</button>`;
   setToolUI(activeView?.drawings.tool || 'cursor');
@@ -1216,6 +1220,15 @@ function setDrawingsHidden(on, { save = true } = {}) {
 }
 addEventListener('storage', (e) => { if (e.key === 'wickline.drawingsHidden') setDrawingsHidden(store.get('drawingsHidden', false) === true, { save: false }); });
 
+/** Lock button: locks or unlocks the drawings of every chart (new charts read the saved state). */
+function setDrawingsLocked(on, { save = true } = {}) {
+  drawingsLocked = on;
+  if (save) store.set('drawingsLocked', on);
+  for (const v of views) v.drawings.setAllLocked(on);
+  renderToolbar();
+}
+addEventListener('storage', (e) => { if (e.key === 'wickline.drawingsLocked') setDrawingsLocked(store.get('drawingsLocked', false) === true, { save: false }); });
+
 $('#toolbar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || !activeView) return;
@@ -1231,6 +1244,10 @@ $('#toolbar').addEventListener('click', (e) => {
   }
   if (b.dataset.tool) selectTool(b.dataset.tool);
   if (b.id === 'magnet-btn') cycleMagnet();
+  if (b.id === 'lock-drawings') {
+    setDrawingsLocked(!drawingsLocked);
+    if (drawingsLocked) toast(t('app.tool.locked'));
+  }
   if (b.id === 'hide-drawings') {
     setDrawingsHidden(!drawingsHidden);
     if (drawingsHidden) toast(t('app.tool.hidden'));

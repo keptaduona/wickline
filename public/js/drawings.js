@@ -207,6 +207,7 @@ export class DrawingLayer {
     this.magnet = MAGNET_MODES.includes(saved) ? saved : 'off';
     this.symbolSize = sizeStore.load();
     this.hidden = settings.get('drawingsHidden', false) === true; // every drawing hidden (setHidden)
+    this.allLocked = settings.get('drawingsLocked', false) === true; // the toolbar's lock (setAllLocked)
     this.focusText = false;      // a symbol was just placed: the draw bar should focus its label box
     this.hint = null;            // { time, price }: where the magnet is snapping right now
     this.shift = false;          // Shift is held: lines being placed or dragged snap to horizontal
@@ -297,6 +298,15 @@ export class DrawingLayer {
     }
     this._changed(false);
   }
+
+  /**
+   * The toolbar's lock: while on, no drawing can be dragged (as a whole or by a handle) or erased with the
+   * middle button. They can still be selected, edited and deleted. Each drawing's own lock is kept as it was.
+   */
+  setAllLocked(on) { this.allLocked = !!on; }
+
+  /** Locked by the toolbar (all of them) or by its own lock button. */
+  isLocked(d) { return this.allLocked || !!d.locked; }
 
   /** A new drawing must be visible: shows the hidden ones again, on every chart (onReveal). */
   _reveal() {
@@ -443,7 +453,7 @@ export class DrawingLayer {
 
   /** Erase only the topmost eligible manual drawing; use the same geometry and save path as Delete. */
   eraseAt(x, y, seen, pane = null) {
-    const id = this.hitTest(x, y, { pane, topmost: true, boxMargin: HIT_PX, filter: (d) => !d.locked && !seen?.has(d.id) });
+    const id = this.hitTest(x, y, { pane, topmost: true, boxMargin: HIT_PX, filter: (d) => !this.isLocked(d) && !seen?.has(d.id) });
     if (!this.remove(id, this._eraseMark)) return null;
     seen?.add(id);
     return id;
@@ -710,7 +720,7 @@ export class DrawingLayer {
     if (this.tool !== 'cursor' || this.pending || this.drag || !this.bars.length || this.hitTest(x, y)) return false;
     // Selected handles keep the existing Shift-to-horizontal editing gesture.
     const selected = this.selected;
-    if (selected && !selected.locked && !paneOf(selected) && this._handles(selected).some(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX)) return false;
+    if (selected && !this.isLocked(selected) && !paneOf(selected) && this._handles(selected).some(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX)) return false;
     const p = this._point(x, y);
     if (!p || !Number.isFinite(p.price) || !Number.isFinite(p.time)) return false;
     this.measurement = { type: 'measure', p1: { time: p.time, price: p.price }, p2: { time: p.time, price: p.price } };
@@ -945,7 +955,7 @@ export class DrawingLayer {
   _beginDrag(x, y, pane) {
     if (this.measuring || this.tool !== 'cursor' || !this._series) return false;
     const sel = this.selected;
-    if (sel && !sel.locked && paneOf(sel) === pane) {
+    if (sel && !this.isLocked(sel) && paneOf(sel) === pane) {
       const h = this._handles(sel).find(([, hx, hy]) => Math.hypot(hx - x, hy - y) <= HANDLE_PX);
       if (h) {
         this.drag = { item: sel, handle: h[0], start: this._point(x, y, false), orig: clone(sel), x0: x, y0: y, moved: false };
@@ -957,7 +967,7 @@ export class DrawingLayer {
     if (!id) return false;
     this.select(id);
     const item = this.selected;
-    if (item.locked) return false; // selected, but it stays where it is
+    if (this.isLocked(item)) return false; // selected, but it stays where it is
     this.drag = { item, handle: 'body', start: this._point(x, y, false), orig: clone(item), x0: x, y0: y, moved: false };
     this.onHistoryChange?.();
     return !!this.drag.start;
