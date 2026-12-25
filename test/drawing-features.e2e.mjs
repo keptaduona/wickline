@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const file = fileURLToPath(import.meta.url);
-const PARTS = ['hide', 'footer', 'pencil', 'fib', 'panes'];
+const PARTS = ['lock', 'hide', 'footer', 'pencil', 'fib', 'panes'];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 if (!process.versions.electron) {
@@ -112,6 +112,33 @@ if (!process.versions.electron) {
     const pick = async (group, name) => { await press(`#toolbar [data-more="${group}"]`); await press(`[data-pick="${name}"]`); };
     const tool = async (name) => { await run(`document.querySelector('#toolbar [data-tool="${name}"]')?.click()`); await wait(60); await frames(); };
     const parts = {
+      // --- the toolbar lock ---
+      async lock() {
+      await tool('trend');
+      await clickAt(0.3, 0.7); await clickAt(0.7, 0.3);
+      await key('Escape');
+      const saved = JSON.stringify(await drawings());
+      check('the padlock sits under the magnet', await run(`document.querySelector('#magnet-btn').nextElementSibling?.id === 'lock-drawings'`));
+      await press('#lock-drawings');
+      check('the button locks and says so', await run(`${V}.drawings.allLocked && document.querySelector('#lock-drawings').title === 'Unlock all drawings' && document.querySelector('#lock-drawings').classList.contains('on')`));
+      const [mx, my] = await at(0.5, 0.5), [hx, hy] = await at(0.3, 0.7);
+      await drag(mx, my, mx + 80, my + 60);
+      await drag(hx, hy, hx + 80, hy - 60);
+      check('neither the line nor its end can be dragged', JSON.stringify(await drawings()) === saved, await drawings());
+      const middle = async () => { mouse('mouseMove', mx, my); await wait(30); mouse('mouseDown', mx, my, { button: 'middle' }); await wait(60); mouse('mouseUp', mx, my, { button: 'middle' }); await wait(80); await frames(); };
+      await open();
+      check('the lock is still on after a restart', await run(`${V}.drawings.allLocked && document.querySelector('#lock-drawings').getAttribute('aria-pressed') === 'true'`));
+      await middle();
+      check('a middle click erases nothing', (await drawings()).length === 1);
+      await shot('drawings-locked');
+      await press('#lock-drawings');
+      check('a second click unlocks', await run(`!${V}.drawings.allLocked && localStorage.getItem('wickline.drawingsLocked') === 'false'`));
+      await drag(mx, my, mx + 80, my + 60);
+      check('the line moves again', JSON.stringify(await drawings()) !== saved);
+      await key('z', ['control']);
+      await middle();
+      check('and a middle click erases it', (await drawings()).length === 0, await drawings());
+      },
       // --- hide all, reversed fib (#105) ---
       async hide() {
       await tool('fib');

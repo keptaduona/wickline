@@ -1111,4 +1111,37 @@ ok('position, VWAP and volume tools do nothing on an indicator pane but say so',
   }
 });
 
+ok('the toolbar lock keeps every drawing from being dragged or erased, and can be taken off', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 600, y: 120 });
+  const before = JSON.stringify([d.p1, d.p2]);
+  l.setAllLocked(true);
+  l.select(d.id);
+  for (const [x, y] of [[100, 300], [350, 210]]) { // a handle, then the body
+    assert.equal(l.beginDrag(x, y), false);
+    l.dragMove(x + 50, y + 50);
+    l.endDrag();
+  }
+  assert.equal(JSON.stringify([d.p1, d.p2]), before);
+  assert.equal(l.eraseAt(350, 210, new Set()), null);
+  assert.equal(l.items.length, 1);
+  assert.equal(l.selectedId, d.id, 'it can still be selected');
+  l.setAllLocked(false);
+  assert.equal(d.locked, undefined, 'its own lock is untouched');
+  assert.equal(l.beginDrag(350, 210), true);
+  l.endDrag();
+  assert.equal(l.eraseAt(350, 210, new Set()), d.id);
+});
+
+ok('a drawing\'s own lock stays after the toolbar lock is taken off', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 600, y: 120 });
+  l.updateSelected({ locked: true });
+  l.setAllLocked(true);
+  l.setAllLocked(false);
+  assert.equal(l.beginDrag(350, 210), false);
+  assert.equal(l.eraseAt(350, 210, new Set()), null);
+  assert.equal(d.locked, true);
+});
+
 console.log(`drawings: ${n} checks passed`);

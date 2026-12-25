@@ -118,6 +118,7 @@ export const EXPORTED = Object.freeze({
   'wickline.paneSize': (v) => (Number.isFinite(v) && v >= 0.02 && v <= 20 ? v : BAD), // height of a new indicator's pane
   'wickline.magnet': text(16),
   'wickline.drawingsHidden': bool,
+  'wickline.drawingsLocked': bool,
   'wickline.toolGroups': stringMap,
   'wickline.favoriteTools': listOf(text(32)),
   'wickline.tfFavorites': listOf(text(16)),
