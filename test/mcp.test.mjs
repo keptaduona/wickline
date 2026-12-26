@@ -1,3 +1,4 @@
+import { usdcReserves } from '../lib/usdc-reserves.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -450,4 +451,46 @@ test('Copy setup: a launcher copied out of the app reaches the running server', 
     await new Promise((r) => server.close(r));
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+function reserveResponse(overrides = {}) {
+  return Response.json({
+    resource: 'aave.reserve', state: 'available', freshness: 'observed',
+    data: {
+      chainId: 1, asset: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+      pool: '0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2', decimals: 6,
+      blockTimestampMs: 1000000, apy: 0, variableBorrowApr: 4.5,
+      active: true, paused: false, frozen: true, borrowEnabled: false,
+      liquidity: '9007199254740993', ...overrides,
+    },
+  });
+}
+
+test('query_market exposes USDC reserves and isolates a failed network', async () => {
+  const tool = TOOLS.find(t => t.name === 'query_market');
+  assert.ok(tool.inputSchema.properties.action.enum.includes('usdc_reserves'));
+  const calls = [];
+  const [eth, base] = await usdcReserves(async url => {
+    calls.push(url);
+    if (url.endsWith('base')) throw new Error('timeout');
+    return reserveResponse();
+  }, () => 1000000);
+  assert.deepEqual(calls, ['ethereum', 'base'].map(n => 'https://www.bitpont.com/api/v1/read/aave.reserve?network=' + n));
+  assert.equal(eth.availableUsdc, '9007199254.740993');
+  assert.equal(eth.supplyApyPct, 0);
+  assert.equal(eth.variableBorrowAprPct, 4.5);
+  assert.equal(eth.frozen, true);
+  assert.equal(base.status, 'unavailable');
+  assert.ok(!('supplyApyPct' in base));
+});
+
+test('USDC reserves omit invalid, mismatched and stale observations', async () => {
+  for (const change of [{ asset: 'other' }, { decimals: 18 }, { apy: null }, { liquidity: '-1' }]) {
+    const [eth] = await usdcReserves(() => reserveResponse(change), () => 1000000);
+    assert.equal(eth.status, 'unavailable');
+  }
+  const [eth, base] = await usdcReserves(() => reserveResponse(), () => 1300001);
+  assert.equal(eth.status, 'stale');
+  assert.equal(base.status, 'unavailable');
+  assert.ok(!('availableUsdc' in eth));
 });

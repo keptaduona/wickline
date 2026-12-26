@@ -302,6 +302,8 @@ From a source checkout, point the client at the stdio launcher, which finds the 
 
 Tools: `get_workspace` (open panes and watchlists), `get_bars`, `get_indicators`, `get_annotations`, `get_trading_state`, and `query_market` (quotes, search, screener, options, heatmap, news, calendar, cryptocap — with an optional `limit` so answers stay small). Nothing can write: no orders, drawings, alerts or settings are ever changed.
 
+Call `query_market` with `{"action":"usdc_reserves"}` to compare Aave V3 USDC supply APY, variable borrow APR, available USDC and reserve flags on [Ethereum](https://www.bitpont.com/earn/ethereum/aave/usdc/) and [Base](https://www.bitpont.com/earn/base/aave/usdc/). Only this action sends two fixed public requests to Bitpont. No wallet or workspace data is sent. Each network reports its own block time or a stale/unavailable status.
+
 ### Website version: optional Twelve Data key
 
 This applies only if you host `public/` as a static website. A web page can't read Yahoo's history or Nasdaq directly, because they block it, so a static site has less:
