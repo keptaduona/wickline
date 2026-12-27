@@ -218,7 +218,10 @@ function createView(state) {
     onScriptNotices: (x, entry, notices) => {
       // Named, and limited per script (on every chart it runs on), so one script can't flood the screen.
       const { show, more } = allowNotice(entry.inst.scriptId ?? entry.inst.id, notices.length);
-      if (show) toast(noticeMessage(t, { script: entry.name, ticker: displayTicker(x.state.symbol), text: notices[0].text, more }));
+      if (show) {
+        chime();
+        toast(noticeMessage(t, { script: entry.name, ticker: displayTicker(x.state.symbol), text: notices[0].text, more }));
+      }
     },
     onAlpacaKey: () => openAlpacaKey(),
     onStatus: (x) => { if (x === activeView) syncStatus(); },
