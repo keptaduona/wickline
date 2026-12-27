@@ -196,6 +196,7 @@ export default {
   'app.set.futureBars': 'Barres futures',
   'app.set.futureBarsNote': 'Barres vides à droite de la dernière bougie, avec leurs dates sur l’axe du temps et de la place pour dessiner. 0 désactive.',
   'app.set.rangeBar': 'Afficher les boutons de période (1D à ALL) dans la barre du bas',
+  'app.set.chime': 'Jouer un son avec les alertes et les notifications',
   'app.set.updates': 'Me prévenir quand une nouvelle version de Wickline est disponible (interroge GitHub Releases de temps en temps ; rien sur vous n’est envoyé)',
   'app.set.version': 'Version {version}',
   'app.set.modeDesktop': '<b>Application de bureau : tout fonctionne sans clé API.</b> Les actions, ETF, forex, futures et indices viennent de Yahoo via votre propre connexion. Les cryptos viennent directement des plateformes.',

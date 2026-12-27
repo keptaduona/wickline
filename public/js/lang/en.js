@@ -198,6 +198,7 @@ export default {
   'app.set.futureBars': 'Future bars',
   'app.set.futureBarsNote': 'Empty bars right of the last candle, with their dates on the time axis and room to draw there. 0 turns it off.',
   'app.set.rangeBar': 'Show the range buttons (1D to ALL) in the bottom bar',
+  'app.set.chime': 'Play a chime with alerts and toasts',
   'app.set.updates': 'Tell me when a new version of Wickline is out (asks GitHub Releases now and then; nothing about you is sent)',
   'app.set.version': 'Version {version}',
   'app.set.modeDesktop': '<b>Desktop app: everything works with no API key.</b> Stocks, ETFs, forex, futures and indices come from Yahoo over your own connection. Crypto comes straight from the exchanges.',
