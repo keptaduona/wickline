@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5: auch die Nachtsitzung (20:00–4:00 New York) als Kerzen, aus Alpacas Nachtkerzen (braucht den Alpaca-Schlüssel; die letzten 15 Minuten kommen live dazu). Schaltet die erweiterten Handelszeiten ein',
   'app.hdr.log': 'Log',
   'app.hdr.logTip': 'Logarithmische Preisskala',
+  'app.hdr.flip': 'Flip',
+  'app.hdr.flipTip': 'Preisachse umkehren',
   'app.hdr.settings': 'Datenquellen, Sprache & Einstellungen',
   'app.hdr.themeTip': 'Helles / dunkles Design',
   'app.hdr.themeAria': 'Zwischen hellem und dunklem Design wechseln',

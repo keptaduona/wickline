@@ -511,7 +511,7 @@ const topbar = $('.topbar');
 const HEADER_STEPS = ['hdr-1', 'hdr-2', 'hdr-3', 'hdr-4', 'hdr-5', 'hdr-6'];
 // If icons alone still don't fit, these move into the "⋯" menu, right-most first. The symbol,
 // timeframes and chart type always stay on the bar.
-const OVERFLOW = ['wl-btn', 'shot-btn', 'pop-btn', 'theme-btn', 'appearance-btn', 'settings-btn', 'log-btn', 'ext-btn',
+const OVERFLOW = ['wl-btn', 'shot-btn', 'pop-btn', 'theme-btn', 'appearance-btn', 'settings-btn', 'log-btn', 'flip-btn', 'ext-btn',
   'redo-btn', 'undo-btn',
   'layout-btn', 'alert-btn', 'tr-btn', 'rp-btn', 'st-btn', 'op-btn', 'nw-btn', 'hm-btn', 'sc-btn', 'ed-btn', 'ind-btn', 'compare-btn'];
 const moreBtn = $('#more-btn');
@@ -603,6 +603,7 @@ function syncHeader() {
   $('#chart-type').value = v.state.chartType;
   queueMicrotask(fitHeader);
   $('#log-btn').classList.toggle('on', v.state.logScale);
+  $('#flip-btn').classList.toggle('on', v.state.inverted);
   $('#rp-btn').classList.toggle('on', !!(v.replay || v.replayPick));
   $('#rp-btn').title = v.replay || v.replayPick ? t('app.hdr.rpExit') : t('app.hdr.rpTip');
   const src = SOURCES[v.source];
@@ -819,6 +820,7 @@ function toast(msg, ms = 2400) {
 
 $('#chart-type').addEventListener('change', (e) => activeView?.setChartType(e.target.value));
 $('#log-btn').addEventListener('click', () => activeView?.setLogScale(!activeView.state.logScale));
+$('#flip-btn').addEventListener('click', () => activeView?.setInverted(!activeView.state.inverted));
 $('#undo-btn').addEventListener('click', () => activeView?.undoDrawing());
 $('#redo-btn').addEventListener('click', () => activeView?.redoDrawing());
 $('#shot-btn').addEventListener('click', () => activeView?.screenshot());
@@ -1813,6 +1815,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const k = e.key.toLowerCase();
     if (k === 'a') { openAlertDialog(); e.preventDefault(); return; }
+    if (k === 'i') { activeView?.setInverted(!activeView.state.inverted); e.preventDefault(); return; }
     const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text', w: 'avwap', p: 'vprofile', arrowup: 'arrowUp', arrowdown: 'arrowDown' }[k];
     if (tool) { selectTool(tool); e.preventDefault(); }
     return;

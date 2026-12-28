@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5：夜盤（紐約時間 20:00–4:00）也以K線顯示，資料來自 Alpaca 的夜盤行情（需要 Alpaca 金鑰；最近 15 分鐘即時補上）。同時開啟延長交易時段',
   'app.hdr.log': '對數',
   'app.hdr.logTip': '對數價格座標',
+  'app.hdr.flip': '翻轉',
+  'app.hdr.flipTip': '上下翻轉價格軸',
   'app.hdr.settings': '資料來源、語言與設定',
   'app.hdr.themeTip': '淺色 / 深色主題',
   'app.hdr.themeAria': '切換淺色或深色主題',

@@ -94,6 +94,8 @@ export default {
   'app.hdr.nightTip': '24/5: the overnight session (20:00–4:00 New York) as candles too, from Alpaca’s overnight bars (needs the Alpaca key; the newest 15 minutes follow live). Turns extended hours on',
   'app.hdr.log': 'Log',
   'app.hdr.logTip': 'Logarithmic price scale',
+  'app.hdr.flip': 'Flip',
+  'app.hdr.flipTip': 'Flip the price axis upside-down',
   'app.hdr.settings': 'Data sources, language & settings',
   'app.hdr.themeTip': 'Light / dark theme',
   'app.hdr.themeAria': 'Toggle light or dark theme',

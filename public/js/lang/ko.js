@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5: 야간 거래(뉴욕 시간 20:00~4:00)도 캔들로 표시합니다. Alpaca 야간 데이터 사용(Alpaca 키 필요, 최근 15분은 실시간으로 추가). 시간외 거래도 켜집니다',
   'app.hdr.log': '로그',
   'app.hdr.logTip': '로그 가격 스케일',
+  'app.hdr.flip': '반전',
+  'app.hdr.flipTip': '가격 축을 상하 반전',
   'app.hdr.settings': '데이터 소스, 언어 및 설정',
   'app.hdr.themeTip': '라이트 / 다크 테마',
   'app.hdr.themeAria': '라이트 또는 다크 테마 전환',

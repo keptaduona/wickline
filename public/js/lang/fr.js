@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5 : la séance de nuit (20 h–4 h, heure de New York) en bougies aussi, d’après les barres de nuit d’Alpaca (clé Alpaca requise ; les 15 dernières minutes arrivent en direct). Active les séances étendues',
   'app.hdr.log': 'Log',
   'app.hdr.logTip': 'Échelle de prix logarithmique',
+  'app.hdr.flip': 'Retourner',
+  'app.hdr.flipTip': 'Retourner l\'axe des prix',
   'app.hdr.settings': 'Sources de données, langue et paramètres',
   'app.hdr.themeTip': 'Thème clair / sombre',
   'app.hdr.themeAria': 'Basculer entre thème clair et sombre',

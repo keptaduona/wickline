@@ -199,6 +199,7 @@ export function normalizeChartState(s = {}) {
     tf: tfIdOf(s.tf) || '1h', // any timeframe (timeframes.js); saved ids stay as they are
     chartType: CHART_TYPES.some(([k]) => k === s.chartType) ? s.chartType : 'candles',
     logScale: !!s.logScale,
+    inverted: !!s.inverted,
     indicatorLegendCollapsed: s.indicatorLegendCollapsed === true,
     activeStrategy: typeof s.activeStrategy === 'string' && s.activeStrategy ? s.activeStrategy.slice(0, 64) : null, // the strategy shown on the chart
     indicators: (Array.isArray(s.indicators) ? s.indicators : defaultIndicators())
@@ -1099,6 +1100,7 @@ export class ChartView {
     const first = entry.series[0]?.api;
     if (!first) return;
     if (def.scale === 'volume') c.priceScale('volume', 0).applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    else first.priceScale().applyOptions({ invertScale: this.state.inverted });
     entry.levelLines = (def.levels || []).map((level, k) => first.createPriceLine({
       price: level, color: def.levelColors?.[k] || THEMES[currentTheme].level,
       lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false,
@@ -1529,6 +1531,24 @@ export class ChartView {
     this.state.logScale = on;
     this.applyScaleMode();
     this.hooks.onChange?.(this);
+  }
+
+  setInverted(on) {
+    this.priceAxisActions?.close();
+    this.state.inverted = on;
+    this.applyInversion();
+    this.hooks.onChange?.(this);
+  }
+
+  /** The chart library inverts price scales natively (invertScale), so real prices stay intact everywhere. Volume stays upright. */
+  applyInversion() {
+    const on = this.state.inverted;
+    if (this.main) this.main.priceScale().applyOptions({ invertScale: on });
+    for (const entry of this.live.values()) {
+      if (entry.def?.scale === 'volume') continue;
+      const api = entry.series?.[0]?.api;
+      if (api) api.priceScale().applyOptions({ invertScale: on });
+    }
   }
 
   addIndicator(type) {
@@ -2070,6 +2090,7 @@ export class ChartView {
     this.drawings.setBars(this.bars, 10 ** -(this.meta?.precision ?? 2));
     this.syncFuture();
     this.chart.applyOptions({ timeScale: { timeVisible: !this.tf.daily } });
+    this.applyInversion();
     if (resetView && this.bars.length) this.resetView();
     this.updateLegend(this.lastCrosshair);
     this.applyPaperMarkers();

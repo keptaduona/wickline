@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5：夜間取引（ニューヨーク時間 20:00〜4:00）もローソク足で表示。Alpaca の夜間データを使用（Alpaca キーが必要。直近 15 分はライブで追加）。時間外取引もオンになります',
   'app.hdr.log': '対数',
   'app.hdr.logTip': '対数スケール',
+  'app.hdr.flip': '反転',
+  'app.hdr.flipTip': '価格軸を上下反転',
   'app.hdr.settings': 'データソース・言語・設定',
   'app.hdr.themeTip': 'ライト / ダークテーマ',
   'app.hdr.themeAria': 'ライトテーマとダークテーマを切り替え',

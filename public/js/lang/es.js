@@ -92,6 +92,8 @@ export default {
   'app.hdr.nightTip': '24/5: también la sesión nocturna (20:00–4:00 de Nueva York) en velas, con las barras nocturnas de Alpaca (requiere la clave de Alpaca; los últimos 15 minutos llegan en directo). Activa el horario extendido',
   'app.hdr.log': 'Log',
   'app.hdr.logTip': 'Escala de precios logarítmica',
+  'app.hdr.flip': 'Voltear',
+  'app.hdr.flipTip': 'Invertir el eje de precios',
   'app.hdr.settings': 'Fuentes de datos, idioma y configuración',
   'app.hdr.themeTip': 'Tema claro / oscuro',
   'app.hdr.themeAria': 'Cambiar entre tema claro y oscuro',
