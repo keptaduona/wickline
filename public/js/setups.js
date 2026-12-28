@@ -120,6 +120,7 @@ export const EXPORTED = Object.freeze({
   'wickline.drawingsHidden': bool,
   'wickline.toolGroups': stringMap,
   'wickline.favoriteTools': listOf(text(32)),
+  'wickline.favoriteToolsVisible': bool,
   'wickline.tfFavorites': listOf(text(16)),
   'wickline.scripts': listOf(script),
   'wickline.watchlists': (v) => (Array.isArray(v) ? cleanLists(v) ?? SKIP : BAD),

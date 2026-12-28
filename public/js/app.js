@@ -1153,7 +1153,20 @@ const currentOf = (g) => (g.tools.includes(groupTool[g.id]) ? groupTool[g.id] : 
 const toolTitle = (id) => `${TOOLS[id].label}${TOOL_KEYS[id] ? ` (${TOOL_KEYS[id]})` : ''}`;
 const favoriteTools = new FavoriteToolsState();
 const favoriteBar = new FavoriteToolsBar(chartsEl, { state: favoriteTools, icons: TOOL_ICONS, titleOf: toolTitle, onSelect: selectTool });
-favoriteTools.onChange((kind) => { if (kind === 'tools') syncFavoriteButtons(); });
+favoriteTools.onChange((kind) => {
+  if (kind === 'tools') syncFavoriteButtons();
+  if (kind === 'visibility') syncFavoriteToggle();
+});
+
+function syncFavoriteToggle() {
+  const button = $('#favorite-tools-toggle');
+  if (!button) return;
+  const title = t(favoriteTools.visible ? 'draw.favorites.hide' : 'draw.favorites.show');
+  button.classList.toggle('on', favoriteTools.visible);
+  button.setAttribute('aria-pressed', String(favoriteTools.visible));
+  button.setAttribute('aria-label', title);
+  button.title = title;
+}
 
 function syncFavoriteButtons() {
   for (const button of toolMenu.querySelectorAll('[data-favorite]')) {
@@ -1178,6 +1191,8 @@ function renderToolbar() {
     <button id="magnet-btn" class="${magnetMode === 'off' ? '' : 'on'}" title="${esc(MAGNET_LABEL[magnetMode])}" aria-label="${esc(MAGNET_LABEL[magnetMode])}">${magnetIcon(magnetMode)}</button>
     <button id="hide-drawings" class="${drawingsHidden ? 'on' : ''}" aria-pressed="${drawingsHidden}" title="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}" aria-label="${esc(t(drawingsHidden ? 'app.tool.showAll' : 'app.tool.hideAll'))}">${hideIcon(drawingsHidden)}</button>
     <button id="clear-drawings" title="${esc(t('app.tool.clearAll'))}" aria-label="${esc(t('app.tool.clearAll'))}">${svg(`<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" ${S}/>`)}</button>`;
+  $('#toolbar').insertAdjacentHTML('beforeend', `<button type="button" id="favorite-tools-toggle" aria-controls="favorite-tools"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>`);
+  syncFavoriteToggle();
   setToolUI(activeView?.drawings.tool || 'cursor');
 }
 
@@ -1231,6 +1246,7 @@ $('#toolbar').addEventListener('click', (e) => {
   }
   if (b.dataset.tool) selectTool(b.dataset.tool);
   if (b.id === 'magnet-btn') cycleMagnet();
+  if (b.id === 'favorite-tools-toggle') favoriteTools.toggleVisible();
   if (b.id === 'hide-drawings') {
     setDrawingsHidden(!drawingsHidden);
     if (drawingsHidden) toast(t('app.tool.hidden'));

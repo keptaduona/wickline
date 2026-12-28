@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': 'Desfazer desenho (Ctrl/Cmd+Z)',
   'app.hdr.redo': 'Refazer desenho (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': 'Ferramentas de desenho favoritas',
+  'draw.favorites.show': 'Mostrar barra de desenho dos favoritos',
+  'draw.favorites.hide': 'Ocultar barra de desenho dos favoritos',
   'draw.favorites.add': 'Adicionar {tool} aos favoritos',
   'draw.favorites.remove': 'Remover {tool} dos favoritos',
   'draw.favorites.move': 'Arraste para mover',

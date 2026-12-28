@@ -1,6 +1,6 @@
 // Favorite drawing tools: validated settings, insertion order, persistence and window sync.
 import assert from 'node:assert/strict';
-import { cleanFavorites, cleanPosition, clampPosition, DEFAULT_POSITION, FavoriteToolsState, FAVORITE_TOOLS_KEY, FAVORITE_POSITION_KEY } from '../public/js/favorite-tools.js';
+import { cleanFavorites, cleanPosition, clampPosition, DEFAULT_POSITION, FavoriteToolsState, FavoriteToolsBar, FAVORITE_TOOLS_KEY, FAVORITE_POSITION_KEY, FAVORITE_VISIBLE_KEY } from '../public/js/favorite-tools.js';
 import { TOOLS } from '../public/js/drawings.js';
 
 let n = 0;
@@ -85,7 +85,7 @@ ok('other windows update both kinds of settings, and unrelated storage is ignore
   assert.deepEqual(s.tools, []);
   assert.deepEqual(s.position, DEFAULT_POSITION);
   s.destroy(); event(events, null);
-  assert.equal(changes.length, 4);
+  assert.equal(changes.length, 5);
 });
 
 ok('a toggle preserves a recent edit made in another window', () => {
@@ -113,6 +113,60 @@ ok('resizing clamps the display without losing the saved position for a larger w
   assert.deepEqual(clampPosition(position, { width: 400, height: 200 }, bar), { x: 192, y: 148 });
   assert.deepEqual(clampPosition(position, { width: 1000, height: 700 }, bar), position);
   assert.deepEqual(clampPosition(position, { width: 100, height: 20 }, bar), { x: 0, y: 0 });
+});
+
+ok('visibility defaults to shown without writing, including malformed saved values', () => {
+  const storage = memory();
+  assert.equal(new FavoriteToolsState({ storage }).visible, true);
+  assert.equal(storage.get(FAVORITE_VISIBLE_KEY, null), null);
+  for (const value of [null, 0, 'false', {}, true]) {
+    storage.set(FAVORITE_VISIBLE_KEY, value);
+    assert.equal(new FavoriteToolsState({ storage }).visible, true);
+  }
+});
+
+ok('hiding and restoring never changes the favorite order or saved position', () => {
+  const storage = memory(), s = new FavoriteToolsState({ storage });
+  s.toggle('fib'); s.toggle('trend'); s.setPosition({ x: 140, y: 200 });
+  const changes = []; s.onChange((kind) => changes.push(kind));
+  s.toggleVisible();
+  assert.equal(new FavoriteToolsState({ storage }).visible, false);
+  s.toggle('hline');
+  assert.equal(s.visible, false);
+  s.toggleVisible();
+  assert.deepEqual(s.tools, ['fib', 'trend', 'hline']);
+  assert.deepEqual(s.position, { x: 140, y: 200 });
+  assert.equal(storage.get(FAVORITE_VISIBLE_KEY), true);
+  assert.deepEqual(changes, ['visibility', 'tools', 'visibility']);
+});
+
+ok('visibility syncs and resets on clear, and toggles use the latest stored value', () => {
+  const storage = memory(), events = new EventTarget();
+  const s = new FavoriteToolsState({ storage, events });
+  storage.set(FAVORITE_VISIBLE_KEY, false);
+  s.toggleVisible(); assert.equal(s.visible, true);
+  storage.set(FAVORITE_VISIBLE_KEY, false);
+  event(events, `wickline.${FAVORITE_VISIBLE_KEY}`); assert.equal(s.visible, false);
+  storage.clear(); event(events, null); assert.equal(s.visible, true);
+  s.destroy(); storage.set(FAVORITE_VISIBLE_KEY, false);
+  event(events, `wickline.${FAVORITE_VISIBLE_KEY}`); assert.equal(s.visible, true);
+});
+
+ok('canceling a drag for hiding releases capture without saving its in-flight position', () => {
+  for (const save of [false, true]) {
+    const saved = [], released = [], removed = [];
+    const bar = {
+      drag: { id: 7 }, shownPosition: { x: 800, y: 400 },
+      el: { classList: { remove: (name) => removed.push(name) } },
+      grip: { hasPointerCapture: () => true, releasePointerCapture: (id) => released.push(id) },
+      state: { setPosition: (p) => saved.push(p) },
+    };
+    FavoriteToolsBar.prototype.endDrag.call(bar, { save });
+    assert.equal(bar.drag, null);
+    assert.deepEqual(released, [7]);
+    assert.deepEqual(removed, ['dragging']);
+    assert.deepEqual(saved, save ? [{ x: 800, y: 400 }] : []);
+  }
 });
 
 console.log(`favorite tools: ${n} checks passed`);

@@ -82,16 +82,28 @@ if (!process.versions.electron) {
       await open();
       if (process.argv.at(-1) === 'restore') {
         check('a new Electron process restores the ordered favorites', JSON.stringify(await tools()) === JSON.stringify(['fib', 'trend', 'hline']));
+        check('a new Electron process restores the hidden preference and toggle state', await run(`document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'false'`));
+        await click('#favorite-tools-toggle');
         check('a new Electron process restores the toolbar position', await run(`(() => { const p = JSON.parse(localStorage.getItem('wickline.favoriteToolsPosition')); const b = document.querySelector('#favorite-tools'); return p.x === 240 && p.y === 140 && b.style.left === '240px' && b.style.top === '140px'; })()`));
         await menu();
         check('menu stars restore with the toolbar', await run(`document.querySelector('[data-favorite="trend"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-favorite="ray"]').getAttribute('aria-pressed') === 'false'`));
       } else {
         check('an empty profile hides the favorites bar', await run(`document.querySelector('#favorite-tools').hidden`));
+        check('the default toggle is pressed, labeled and controls the bar even when empty', await run(`(() => { const b = document.querySelector('#favorite-tools-toggle'); return b.getAttribute('aria-pressed') === 'true' && b.getAttribute('aria-controls') === 'favorite-tools' && b.title === 'Hide favorite drawing toolbar' && b.getAttribute('aria-label') === b.title; })()`));
         await menu();
         check('each drawing menu entry has a separate, initially hollow star', await run(`document.querySelectorAll('#tool-menu [data-favorite]').length === 5 && [...document.querySelectorAll('#tool-menu [data-favorite]')].every((b) => b.getAttribute('aria-pressed') === 'false' && getComputedStyle(b.querySelector('svg')).fill === 'none')`));
         await star('trend');
         check('starring keeps the menu open and leaves the current tool alone', await run(`!document.querySelector('#tool-menu').hidden && window.__wickline.views()[0].drawings.tool === 'cursor'`));
         check('the filled star and floating bar update immediately', await run(`document.querySelector('[data-favorite="trend"]').getAttribute('aria-pressed') === 'true' && getComputedStyle(document.querySelector('[data-favorite="trend"] svg')).fill !== 'none' && !document.querySelector('#favorite-tools').hidden`) && (await tools()).join() === 'trend');
+        const togglePoint = await run(`(() => { const r = document.querySelector('#favorite-tools-toggle').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+        win.webContents.focus();
+        mouse('mouseMove', togglePoint.x, togglePoint.y); mouse('mouseDown', togglePoint.x, togglePoint.y); mouse('mouseUp', togglePoint.x, togglePoint.y); await wait(60);
+        check('a native pointer click hides but does not unstar the tools', await run(`document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'false' && document.querySelector('#favorite-tools-toggle').title === 'Show favorite drawing toolbar'`) && (await tools()).join() === 'trend');
+        await run(`document.querySelector('#favorite-tools-toggle').focus()`);
+        for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({type, keyCode:'Space'});
+        await wait(60);
+        check('Space activates the toggle without changing the drawing tool', await run(`!document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'true' && window.__wickline.views()[0].drawings.tool === 'cursor'`));
+        await menu();
         await star('ray'); await star('trend');
         check('unstarring removes just that tool without closing the menu', (await tools()).join() === 'ray' && await run(`!document.querySelector('#tool-menu').hidden && document.querySelector('[data-favorite="trend"]').getAttribute('aria-pressed') === 'false'`));
         await star('ray');
@@ -125,6 +137,12 @@ if (!process.versions.electron) {
         // A second same-origin window receives native storage events (no synthetic sync hook).
         const other = new BrowserWindow({ width: 1000, height: 700, show: false, webPreferences: { backgroundThrottling: false } });
         await open(other);
+        const savedPosition = await run(`localStorage.getItem('wickline.favoriteToolsPosition')`);
+        await click('#favorite-tools-toggle'); await wait(100);
+        check('hiding also releases any unfinished pointer capture', await run(`!document.querySelector('#favorite-tools').classList.contains('dragging')`));
+        check('hiding syncs to another real window including its toggle', await run(`document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'false'`, other));
+        await click('#favorite-tools-toggle', other); await wait(100);
+        check('showing from another window restores the same tools and saved position', await run(`!document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'true'`) && savedPosition === await run(`localStorage.getItem('wickline.favoriteToolsPosition')`) && (await tools()).join() === 'trend,ray', JSON.stringify({ tools: await tools(), before: savedPosition, after: await run(`localStorage.getItem('wickline.favoriteToolsPosition')`), hidden: await run(`document.querySelector('#favorite-tools').hidden`), pressed: await run(`document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed')`) }));
         await menu(); await star('extended'); await wait(100);
         check('favorites sync to another window in real time', (await tools(other)).join() === 'trend,ray,extended');
         await click('#toolbar [data-more="lines"]', other); await star('ray', other); await wait(100);
@@ -149,7 +167,7 @@ if (!process.versions.electron) {
         check('overflowing tools remain reachable by keyboard focus', await run(`document.activeElement.dataset.tool === 'short'`));
         await click('#layout-btn'); await click('[data-layout="4"]'); await wait(100);
         await run(`document.querySelector('#charts').scrollTop = 350`); await wait(100);
-        check('the floating bar stays in view while a narrow multi-chart layout scrolls', await run(`document.querySelector('#charts').scrollTop > 0`) && await contained());
+        check('the floating bar stays in view while a narrow multi-chart layout scrolls', await run(`document.querySelector('#charts').scrollTop > 0`) && await contained(), await run(`JSON.stringify({scroll:document.querySelector('#charts').scrollTop, area:document.querySelector('#charts').getBoundingClientRect().toJSON(), bar:document.querySelector('#favorite-tools').getBoundingClientRect().toJSON()})`));
         await click('#layout-btn'); await click('[data-layout="1"]'); await wait(100);
         for (const mode of ['dark', 'light']) {
           await run(`document.documentElement.dataset.theme = '${mode}'`);
@@ -165,6 +183,9 @@ if (!process.versions.electron) {
         await run(`localStorage.setItem('wickline.lang', JSON.stringify('en'))`);
         await open();
         check('English labels restore after switching languages', await run(`document.querySelector('#favorite-tools').getAttribute('aria-label') === 'Favorite drawing tools'`));
+        await click('#favorite-tools-toggle');
+        await open();
+        check('a reload retains the hidden preference without deleting favorites or position', await run(`document.querySelector('#favorite-tools').hidden && document.querySelector('#favorite-tools-toggle').getAttribute('aria-pressed') === 'false' && JSON.parse(localStorage.getItem('wickline.favoriteToolsPosition')).x === 240`) && (await tools()).join() === 'fib,trend,hline');
       }
       check('no application errors in the console', errors.length === 0, errors.join(' | '));
     } catch (e) {

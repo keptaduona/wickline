@@ -3,6 +3,8 @@ export default {
   'app.hdr.undo': 'Zeichnung rückgängig machen (Ctrl/Cmd+Z)',
   'app.hdr.redo': 'Zeichnung wiederholen (Ctrl/Cmd+Shift+Z)',
   'draw.favorites.title': 'Bevorzugte Zeichenwerkzeuge',
+  'draw.favorites.show': 'Favoriten-Zeichenleiste anzeigen',
+  'draw.favorites.hide': 'Favoriten-Zeichenleiste ausblenden',
   'draw.favorites.add': '{tool} zu Favoriten hinzufügen',
   'draw.favorites.remove': '{tool} aus Favoriten entfernen',
   'draw.favorites.move': 'Zum Verschieben ziehen',
