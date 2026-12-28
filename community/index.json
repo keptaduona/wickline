@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-09T12:50:03Z",
+  "updated": "2026-12-10T01:54:46Z",
   "scripts": [
     {
       "id": "wickline-ema-cross-signals",
@@ -428,6 +428,25 @@
       "file": "scripts/73-rsi-with-smoothing.js",
       "size": 6029,
       "sha256": "5a85a57e0895fbc1cdfbdc82e858a7f30824ba6dceedeb790e74c1a930aabd35"
+    },
+    {
+      "id": "999-quad-stochastic-d",
+      "issue": 999,
+      "name": "Quad Stochastic %D",
+      "description": "Combines 4 Stochastic %D lines with lookback periods 9, 20, 40, 60. Uses StochasticFull with configurable slowing period and %D period.",
+      "kind": "indicator",
+      "tags": [
+        "stochastic",
+        "oscillator",
+        "momentum"
+      ],
+      "author": "themanyone",
+      "created": "2026-12-09T12:00:00Z",
+      "updated": "2026-12-10T01:54:46Z",
+      "likes": 0,
+      "file": "scripts/999-quad-stochastic-d.js",
+      "size": 1606,
+      "sha256": "4af7afa6c7d903dde1b7a626ae25e4b255cf7d251b08577bec00da2accbe1576"
     },
     {
       "id": "81-linear-regression-channel",
