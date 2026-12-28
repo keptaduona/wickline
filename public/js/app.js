@@ -244,7 +244,10 @@ function createView(state) {
     onScriptNotices: (x, entry, notices) => {
       // Named, and limited per script (on every chart it runs on), so one script can't flood the screen.
       const { show, more } = allowNotice(entry.inst.scriptId ?? entry.inst.id, notices.length);
-      if (show) toast(noticeMessage(t, { script: entry.name, ticker: displayTicker(x.state.symbol), text: notices[0].text, more }));
+      if (show) {
+        chime();
+        toast(noticeMessage(t, { script: entry.name, ticker: displayTicker(x.state.symbol), text: notices[0].text, more }));
+      }
     },
     onAlpacaKey: () => openAlpacaKey(),
     onStatus: (x) => { if (x === activeView) syncStatus(); },
@@ -713,6 +716,7 @@ function openSettings() {
   }
   $('#set-future-bars').value = settings.futureBars;
   $('#set-range-bar').checked = settings.rangeBar;
+  $('#set-chime').checked = store.get('chime', true) !== false;
   $('#set-td-key').value = settings.tdKey;
   $('#set-td-rate').value = settings.tdRate;
   $('#set-api').value = settings.apiBase;
@@ -829,6 +833,7 @@ $('#set-test').addEventListener('click', async () => {
     status.className = 'form-note set-status bad';
   }
 });
+$('#set-chime').addEventListener('change', (e) => store.set('chime', e.target.checked));
 $('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!(await saveProxySettings())) return;

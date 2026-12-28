@@ -133,6 +133,7 @@ export const EXPORTED = Object.freeze({
   'wickline.chartTimeZone': (v) => (typeof v === 'string' && /^[\w/+-]{1,64}$/.test(v) ? v : BAD),
   'wickline.futureBars': (v) => (Number.isFinite(v) && v >= 0 && v <= 500 ? v : BAD),
   'wickline.rangeBar': bool,
+  'wickline.chime': bool,
   'wickline.extHours': bool,
   'wickline.overnight': bool,
   'wickline.sessionShade': bool,

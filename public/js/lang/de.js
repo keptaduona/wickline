@@ -196,6 +196,7 @@ export default {
   'app.set.futureBars': 'Zukünftige Balken',
   'app.set.futureBarsNote': 'Leere Balken rechts der letzten Kerze, mit ihren Daten auf der Zeitachse und Platz zum Zeichnen. 0 schaltet es aus.',
   'app.set.rangeBar': 'Zeitraum-Schaltflächen (1D bis ALL) in der unteren Leiste anzeigen',
+  'app.set.chime': 'Bei Alarmen und Hinweisen einen Ton abspielen',
   'app.set.updates': 'Benachrichtige mich, wenn eine neue Wickline-Version erscheint (fragt gelegentlich GitHub Releases ab; über dich wird nichts gesendet)',
   'app.set.version': 'Version {version}',
   'app.set.modeDesktop': '<b>Desktop-App: alles funktioniert ohne API-Schlüssel.</b> Aktien, ETFs, Forex, Futures und Indizes kommen über deine eigene Verbindung von Yahoo. Krypto kommt direkt von den Börsen.',
