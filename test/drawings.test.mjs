@@ -516,6 +516,57 @@ ok('Duplicate (Ctrl+D) puts a selected copy on top: same points and look, new id
   assert.equal(l.duplicateSelected(), false, 'nothing selected');
 });
 
+ok('Ctrl+drag stamps a copy: the original stays, the copy follows the pointer', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 300, y: 200 });
+  l.setTool('cursor');
+  const before = [d.p1.time, d.p1.price, d.p2.time, d.p2.price];
+  assert.ok(l.beginDrag(200, 250, true));
+  l.dragMove(300, 350);
+  l.endDrag();
+  assert.equal(l.items.length, 2);
+  const c = l.items[1];
+  assert.notEqual(c.id, d.id);
+  assert.equal(l.selected, c, 'the copy is selected');
+  assert.deepEqual([d.p1.time, d.p1.price, d.p2.time, d.p2.price], before, 'the original stays where it was');
+  assert.deepEqual([c.p1.time, c.p1.price, c.p2.time, c.p2.price], [20000, 60, 40000, 70], 'the copy moved with the pointer');
+  assert.ok(l.undo(), 'the stamp is one undo step');
+  assert.equal(l.items.length, 1, 'undo takes the copy back');
+  assert.equal(l.selected, null);
+  assert.deepEqual([d.p1.time, d.p1.price, d.p2.time, d.p2.price], before);
+});
+
+ok('Ctrl+click (no movement) duplicates in place and selects the copy', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 300, y: 200 });
+  l.setTool('cursor');
+  assert.ok(l.beginDrag(200, 250, true));
+  l.endDrag();
+  assert.equal(l.items.length, 2);
+  const c = l.items[1];
+  assert.notEqual(c.id, d.id);
+  assert.equal(l.selected, c);
+  assert.deepEqual([c.p1.time, c.p1.price, c.p2.time, c.p2.price], [d.p1.time, d.p1.price, d.p2.time, d.p2.price],
+    'the copy sits exactly on the original');
+  assert.ok(l.undo(), 'the in-place copy is one undo step');
+  assert.equal(l.items.length, 1);
+});
+
+ok('Ctrl+drag on a locked drawing stamps an unlocked copy; the lock and place stay', () => {
+  const l = makeLayer();
+  const d = place(l, 'trend', { x: 100, y: 300 }, { x: 300, y: 200 });
+  l.updateSelected({ locked: true });
+  l.setTool('cursor');
+  assert.ok(l.beginDrag(200, 250, true));
+  l.dragMove(250, 300);
+  l.endDrag();
+  assert.equal(l.items.length, 2);
+  assert.equal(d.locked, true, 'the original keeps its lock');
+  assert.deepEqual([d.p1.time, d.p1.price, d.p2.time, d.p2.price], [10000, 70, 30000, 80], 'and its place');
+  assert.equal(l.selected.locked, undefined, 'the copy is free');
+  assert.notDeepEqual([l.selected.p1.time, l.selected.p1.price], [10000, 70], 'and it moved');
+});
+
 ok('a locked drawing is selected but not dragged; unlocked, it moves again (#15)', () => {
   const l = makeLayer();
   l.setTool('arrowUp');

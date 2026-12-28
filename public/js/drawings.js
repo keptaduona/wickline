@@ -340,14 +340,20 @@ export class DrawingLayer {
     return false;
   }
 
-  /** A copy of the selected drawing (same points and look, unlocked) on top of it, selected so it can be dragged away. */
-  duplicateSelected() {
-    const d = this.selected;
-    if (!d) return false;
+  /** A copy of a drawing: same points and look, a new id, without renderer-cached fields and unlocked. */
+  _copyOf(d) {
     const copy = clone(d);
     for (const k of Object.keys(copy)) if (k.startsWith('_')) delete copy[k];
     copy.id = crypto.randomUUID();
     delete copy.locked;
+    return copy;
+  }
+
+  /** A copy of the selected drawing (same points and look, unlocked) on top of it, selected so it can be dragged away. */
+  duplicateSelected() {
+    const d = this.selected;
+    if (!d) return false;
+    const copy = this._copyOf(d);
     this.items.push(copy);
     this._changed(true);
     this.select(copy.id);
@@ -768,8 +774,10 @@ export class DrawingLayer {
     return pts.filter(([, x, y]) => x != null && y != null);
   }
 
-  /** Starts dragging when (x, y) is on the selected drawing's handle or on any drawing (a locked one is only selected). */
-  beginDrag(x, y) {
+  /** Starts dragging when (x, y) is on the selected drawing's handle or on any drawing (a locked one is only selected).
+   *  With `ctrl`, the press stamps a copy instead: the original keeps its place (and its lock) while the copy
+   *  follows the pointer. A Ctrl press that never moves leaves the copy on top of the original. */
+  beginDrag(x, y, ctrl = false) {
     if (this.measuring || this.tool !== 'cursor' || !this.series) return false;
     const sel = this.selected;
     if (sel && !sel.locked) {
@@ -783,11 +791,17 @@ export class DrawingLayer {
     const id = this.hitTest(x, y);
     if (!id) return false;
     this.select(id);
-    const item = this.selected;
-    if (item.locked) return false; // selected, but it stays where it is
-    this.drag = { item, handle: 'body', start: this._point(x, y, false), orig: clone(item), x0: x, y0: y, moved: false };
+    const start = this._point(x, y, false);
+    if (!start) return false;
+    let item = this.selected;
+    if (ctrl) { // stamp a copy under the pointer; the original keeps its place and its lock
+      item = this._copyOf(item);
+      this.items.push(item);
+      this.select(item.id);
+    } else if (item.locked) return false; // selected, but it stays where it is
+    this.drag = { item, handle: 'body', start, orig: clone(item), x0: x, y0: y, moved: false, dup: ctrl };
     this.onHistoryChange?.();
-    return !!this.drag.start;
+    return true;
   }
 
   dragMove(x, y, shift) {
@@ -821,12 +835,12 @@ export class DrawingLayer {
 
   endDrag() {
     if (!this.drag) return;
-    const { moved, item, orig } = this.drag;
+    const { moved, item, orig, dup } = this.drag;
     this.drag = null;
     this._setHint(null);
     if (!moved) {
       for (const k of POINT_KEYS) { if (orig[k]) item[k] = orig[k]; } // never moved: nothing to save, redo stays
-      this._changed(false);
+      this._changed(!!dup); // a Ctrl press that never moved still stamped a copy: keep it (Ctrl+click duplicates in place)
     } else this._changed(true);
     this.onSelect?.(this.selected);
   }

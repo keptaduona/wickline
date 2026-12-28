@@ -693,7 +693,7 @@ export class ChartView {
       const p = this.paneCoords(e);
       if (!p || this.replayPick) return;
       if (this.beginPaperDrag(p, e)) return;
-      if (!this.drawings.beginDrag(p.x, p.y)) return;
+      if (!this.drawings.beginDrag(p.x, p.y, e.ctrlKey || e.metaKey)) return;
       this.chart.applyOptions({ handleScroll: false, handleScale: false });
       const move = (ev) => { const q = this.paneCoords(ev, true); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); };
       const up = () => {
