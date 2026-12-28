@@ -155,7 +155,7 @@ A free, open-source charting platform.
 - **Drawing tools:**
   - **Lines:** trend line, ray, extended line, arrow.
   - **Pencil:** press and drag to draw by hand (`Alt+D`). It stays on until `Esc`.
-  - **Levels:** horizontal line, horizontal ray, vertical line, anchored VWAP (the volume-weighted average price from the bar you click on). An anchored VWAP can also show selectable 1σ/2σ/3σ deviation bands (volume-weighted standard deviation), with its own gear panel.
+  - **Levels:** horizontal line, horizontal ray, vertical line, anchored VWAP (the volume-weighted average price from the bar you click on), curve (a parabola through the three points you click — rounded tops and bottoms). An anchored VWAP can also show selectable 1σ/2σ/3σ deviation bands (volume-weighted standard deviation), with its own gear panel.
   - **Shapes & text:** rectangle, parallel channel, text, price note.
   - **Arrow symbols:** up and down arrows with an optional label (a count, a note…) and an adjustable size; the label and the arrow scale together.
   - **Volume:** fixed-range volume profile — click the start and end bars to see volume by price, with POC and the value area (VAH/VAL). It stays anchored to that range and recalculates if you drag either end. Its gear sets placement (bars grow left or right), width (% of the box), row layout (a fixed number of rows, or ticks per row), volume type (up/down or total), how a bar's volume spreads across rows (uniform, or a normal curve centred in the bar), value-area volume %, the up/down and value-area colors, and which of VAH, VAL, POC to show — each level has its own line-color picker.
@@ -343,7 +343,7 @@ A static site can also skip the key by pointing at someone's running server unde
 | `Alt+A` | Create a price alert |
 | `Alt+T` · `Alt+H` · `Alt+V` | Trend line · horizontal line · vertical line |
 | `Alt+R` · `Alt+C` · `Alt+X` | Rectangle · parallel channel · text |
-| `Alt+F` · `Alt+M` · `Alt+W` | Fib retracement · measure · anchored VWAP |
+| `Alt+F` · `Alt+M` · `Alt+W` · `Alt+U` | Fib retracement · measure · anchored VWAP · curve |
 | `Alt+P` · `Alt+D` | Fixed-range volume profile · pencil |
 | `Alt+↑` · `Alt+↓` | Arrow up · arrow down (type its label right after placing it) |
 | `Shift` (while drawing) | Snap the line you are placing or dragging to 0° |

@@ -600,6 +600,7 @@ export default {
   'draw.tool.long': 'Posição comprada',
   'draw.tool.short': 'Posição vendida',
   'draw.tool.avwap': 'VWAP ancorado',
+  'draw.tool.curve': 'Curva',
   'avwap.bands': 'Bandas de desvio',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

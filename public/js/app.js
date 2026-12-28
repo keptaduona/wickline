@@ -109,6 +109,7 @@ const TOOL_ICONS = {
   long: svg(`<rect x="4" y="4" width="16" height="8" ${S}/><rect x="4" y="12" width="16" height="6" ${S} stroke-dasharray="2 2"/><path d="M12 9V6" ${S}/>`),
   // Anchored VWAP: a pin at the anchor and the average curving away from it.
   avwap: svg(`<path d="M5 17c4 0 5-7 9-7s3 3 6 3" ${S}/>${dot(5, 17)}<path d="M5 21v-4" ${S}/>`),
+  curve: svg(`<path d="M4 18Q12 4 20 14" ${S}/>${dot(4, 18)}${dot(12, 10)}${dot(20, 14)}`),
   // Fixed-range volume profile: a histogram beside the selected range.
   vprofile: svg(`<path d="M4 21h16" ${S}/><rect x="6" y="13" width="3" height="7" fill="currentColor"/><rect x="11" y="7" width="3" height="13" fill="currentColor"/><rect x="16" y="10" width="3" height="10" fill="currentColor"/>`),
   short: svg(`<rect x="4" y="6" width="16" height="6" ${S} stroke-dasharray="2 2"/><rect x="4" y="12" width="16" height="8" ${S}/><path d="M12 15v3" ${S}/>`),
@@ -125,12 +126,12 @@ let magnetMode = MAGNET_MODES.includes(store.get('magnet', 'off')) ? store.get('
 // Hide button: an eye, struck through while every drawing is hidden.
 const hideIcon = (hidden) => svg(`<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" ${S}/><circle cx="12" cy="12" r="2.8" ${S}/>${hidden ? `<path d="M4 20L20 4" ${S}/>` : ''}`);
 let drawingsHidden = store.get('drawingsHidden', false) === true;
-const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', vprofile: 'Alt+P', pencil: 'Alt+D', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
+const TOOL_KEYS = { trend: 'Alt+T', hline: 'Alt+H', vline: 'Alt+V', rect: 'Alt+R', fib: 'Alt+F', channel: 'Alt+C', measure: 'Alt+M', text: 'Alt+X', avwap: 'Alt+W', curve: 'Alt+U', vprofile: 'Alt+P', pencil: 'Alt+D', arrowUp: 'Alt+↑', arrowDown: 'Alt+↓' };
 const TOOL_GROUPS = [
   { id: 'cursor', tools: ['cursor'] },
   { id: 'lines', tools: ['trend', 'ray', 'extended', 'arrow', 'channel'] },
   { id: 'pencil', tools: ['pencil'] },
-  { id: 'levels', tools: ['hline', 'hray', 'vline', 'avwap'] },
+  { id: 'levels', tools: ['hline', 'hray', 'vline', 'avwap', 'curve'] },
   { id: 'volume', tools: ['vprofile'] },
   { id: 'shapes', tools: ['rect', 'text', 'priceNote'] },
   { id: 'symbols', tools: ['arrowUp', 'arrowDown'] },
@@ -2021,7 +2022,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const k = e.key.toLowerCase();
     if (k === 'a') { openAlertDialog(); e.preventDefault(); return; }
-    const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text', w: 'avwap', p: 'vprofile', d: 'pencil', arrowup: 'arrowUp', arrowdown: 'arrowDown' }[k];
+    const tool = { t: 'trend', h: 'hline', v: 'vline', r: 'rect', f: 'fib', c: 'channel', m: 'measure', x: 'text', w: 'avwap', u: 'curve', p: 'vprofile', d: 'pencil', arrowup: 'arrowUp', arrowdown: 'arrowDown' }[k];
     if (tool) { selectTool(tool); e.preventDefault(); }
     return;
   }
