@@ -1,0 +1,68 @@
+# Signs the Windows installer and portable app in dist/ through SignPath (signpath.io, free for
+# open source), puts the signed files in place of the unsigned ones, and rebuilds latest.yml and
+# the installer's .blockmap for the signed bytes, so the updater (desktop/updater.mjs) keeps working.
+# Used by release.yml (policy release-signing) and sign-test.yml (policy test-signing).
+# Leaves copies of the unsigned latest.yml and .blockmap in unsigned-update-files/.
+#
+# The app's own Wickline.exe inside the installer stays unsigned. Signing it too would mean building
+# with --dir first, signing dist/win-unpacked/Wickline.exe through SignPath, then building the
+# installer and portable app with --prepackaged dist/win-unpacked, before this action runs.
+name: Sign the Windows downloads
+description: SignPath signing of the Setup and Portable exes, then latest.yml and .blockmap rebuilt
+inputs:
+  policy:
+    description: SignPath signing policy slug, release-signing or test-signing
+    required: true
+  api-token:
+    description: SignPath API token (secret SIGNPATH_API_TOKEN)
+    required: true
+runs:
+  using: composite
+  steps:
+    # SignPath only signs files that GitHub stores as a workflow artifact first.
+    - name: Upload the unsigned files
+      id: unsigned
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: wickline-windows-unsigned
+        path: |
+          dist/Wickline-for-Windows-Setup-*.exe
+          dist/Wickline-for-Windows-Portable-*.exe
+        if-no-files-found: error
+        retention-days: 1
+    # The release-signing policy may wait for a person to approve the request in SignPath,
+    # so the wait is 1 hour instead of the action's default 10 minutes.
+    - name: Sign with SignPath
+      uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+      with:
+        api-token: ${{ inputs.api-token }}
+        organization-id: 2e21efe1-5a46-4845-8473-5c7a8de30b0b
+        project-slug: wickline
+        signing-policy-slug: ${{ inputs.policy }}
+        artifact-configuration-slug: windows-zip
+        github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+        wait-for-completion: true
+        wait-for-completion-timeout-in-seconds: 3600
+        output-artifact-directory: signed
+    - name: Put the signed files in place
+      shell: pwsh
+      run: |
+        $signed = @(Get-ChildItem signed -Recurse -Filter *.exe)
+        if ($signed.Count -ne 2) { throw "Expected 2 signed files, found $($signed.Count)" }
+        foreach ($f in $signed) {
+          $sig = Get-AuthenticodeSignature $f.FullName
+          if (-not $sig.SignerCertificate) { throw "$($f.Name) has no signature" }
+          if (-not (Test-Path "dist/$($f.Name)")) { throw "$($f.Name) is not in dist" }
+          "$($f.Name): signed by $($sig.SignerCertificate.Subject) (status $($sig.Status))"
+        }
+        New-Item -ItemType Directory -Force unsigned-update-files | Out-Null
+        Copy-Item dist/latest.yml, dist/*Setup*.exe.blockmap unsigned-update-files/
+        foreach ($f in $signed) { Copy-Item $f.FullName "dist/$($f.Name)" -Force }
+    - name: Rebuild latest.yml and the .blockmap for the signed installer
+      shell: bash
+      run: |
+        node scripts/rebuild-win-update-files.mjs dist
+        for f in unsigned-update-files/*; do
+          if cmp -s "$f" "dist/$(basename "$f")"; then echo "::error::$(basename "$f") did not change after signing"; exit 1; fi
+        done
+        echo "latest.yml and the .blockmap now describe the signed installer"

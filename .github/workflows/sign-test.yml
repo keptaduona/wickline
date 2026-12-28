@@ -1,0 +1,58 @@
+# Test run of Windows code signing through SignPath (signpath.io, free for open source), with the
+# test certificate. Runs the same signing steps as a release (.github/actions/sign-windows):
+# builds the Windows installer and portable app, signs both, puts them in place of the unsigned
+# files and rebuilds latest.yml and the installer's .blockmap for the signed bytes. Nothing goes
+# to a release (this workflow can only read the repo). The signed files, the rebuilt update files
+# and the unsigned update files are kept as a workflow artifact for 7 days.
+#
+# Run it from Actions > "Test Windows signing" > Run workflow.
+# Needs the repo secret SIGNPATH_API_TOKEN: the API token of the "CI builds" user in SignPath,
+# and the artifact configuration .signpath/artifact-configuration.xml saved in SignPath with
+# the slug "windows-zip".
+name: Test Windows signing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build the Windows downloads
+        shell: bash
+        run: npx electron-builder --win --publish never
+      - name: Sign the Windows downloads
+        uses: ./.github/actions/sign-windows
+        with:
+          policy: test-signing
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # The test certificate is self-signed. release.yml requires status Valid, so a file signed
+      # with it can never reach a release; this checks that check would stop it.
+      - name: Check Windows does not trust the test signature
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem dist -Filter *.exe) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($sig.Status -eq 'Valid') { throw "$($f.Name): the test signature shows as Valid" }
+            "$($f.Name): $($sig.Status), signed by $($sig.SignerCertificate.Subject)"
+          }
+      - name: Keep the signed files
+        uses: actions/upload-artifact@v7
+        with:
+          name: wickline-windows-test-signed
+          path: |
+            dist/Wickline-for-Windows-*.exe
+            dist/Wickline-for-Windows-Setup-*.exe.blockmap
+            dist/latest.yml
+            unsigned-update-files/
+          if-no-files-found: error
+          retention-days: 7

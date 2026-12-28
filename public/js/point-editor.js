@@ -7,7 +7,7 @@ import { t } from './i18n.js';
 import { esc } from './util.js';
 
 /** Drawings that can carry a label of their own (text and arrow symbols already have one). */
-export const LABEL_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel', 'hline', 'hray', 'vline', 'rect']);
+export const LABEL_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channel', 'hline', 'hray', 'vline', 'rect', 'priceNote']);
 
 /**
  * Where a drawing's label sits unless the user picks a place (issue #18): 'left' | 'center' | 'right'
@@ -17,7 +17,7 @@ export const LABEL_TOOLS = new Set(['trend', 'ray', 'extended', 'arrow', 'channe
 export function labelPosDefault(type) {
   switch (type) {
     case 'hline': return 'right';
-    case 'hray': case 'vline': case 'rect': return 'left';
+    case 'hray': case 'vline': case 'rect': case 'priceNote': return 'left';
     default: return 'center';
   }
 }
@@ -38,7 +38,8 @@ export function editablePoints(d) {
     case 'hray': case 'text': case 'arrowUp': case 'arrowDown': return [P('p1', n(1))];
     case 'long': case 'short':
       return [P('p1', t('draw.ed.entry')), P('p2', t('draw.ed.target')), P('p3', t('draw.ed.stop'), true, false)];
-    case 'channel': return [P('p1', n(1)), P('p2', n(2)), P('p3', n(3))];
+    case 'pencil': return []; // moved as a whole
+    case 'channel': case 'fibext': case 'fibchannel': return [P('p1', n(1)), P('p2', n(2)), P('p3', n(3))];
     case undefined: case null: return [];
     default: return [P('p1', n(1)), P('p2', n(2))];
   }

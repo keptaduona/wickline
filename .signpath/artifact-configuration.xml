@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration for the Windows downloads. GitHub Actions hands SignPath a
+     zip of the workflow artifact, so the root is <zip-file>. The zip holds the two files
+     electron-builder makes: the installer and the portable app. Upload this file in SignPath
+     under Projects > wickline > Artifact Configurations. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Wickline-for-Windows-Setup-*.exe">
+      <authenticode-sign/>
+    </pe-file>
+    <pe-file path="Wickline-for-Windows-Portable-*.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

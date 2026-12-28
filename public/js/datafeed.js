@@ -3,13 +3,14 @@
 //  BINANCEF  crypto perpetuals    — Binance USDⓈ-M futures, same as above
 //  COINBASE  crypto spot (USD)    — direct from the browser; every trade over WebSocket
 //  BYBIT, BYBITF, OKX, OKXF  Bybit and OKX spot and perpetuals — see crypto-exchanges.js
+//  BITSTAMP  Bitstamp spot (BTC/USD back to 2011), see crypto-exchanges.js
 //  YAHOO     stocks, ETFs, funds, indices, forex, futures, bonds — Yahoo through the optional
 //            server, or Twelve Data (visitor's free key) + Yahoo's live stream on a static site
 //  CRYPTOCAP crypto market cap and dominance (TOTAL, BTC.D…), daily, from CoinMarketCap through
 //            the server — see cryptocap.js
 //  FORMULA   a formula of other symbols (GC=F/SI=F), computed from their feeds — see formula.js
 
-import { apiUrl, dataMode } from './env.js';
+import { apiUrl, dataMode, settings } from './env.js';
 import { historyReady, cryptoOlder, cryptoWindow, yahooOlder, prefetchHistory } from './history.js';
 import { YahooDirectStream } from './yahoo-direct.js';
 import { tdBars, tdSearch, tdQuotes } from './twelvedata.js';
@@ -18,6 +19,7 @@ import { t } from './i18n.js';
 import { tfById, basePlan, aggregateUtc, groupBars, utcBucket, sessionStart, overnightStart, multiBase, multiKey, groupMulti, skipsWeekends } from './timeframes.js';
 import { EXCHANGE_SOURCES, isExchangeSource, ExchangeFeed, exchangeMarket, exchangeList, streamExchangeQuotes } from './crypto-exchanges.js';
 import { CryptocapFeed, streamCryptocapQuotes } from './cryptocap.js';
+import { VciFeed, searchVci, vciUniverse, streamVciQuotes } from './vci.js';
 import { isFormula, formulaOf, formulaLabel, formulaQuote } from './formula.js';
 import { FormulaFeed } from './formula-feed.js';
 
@@ -31,6 +33,7 @@ export const SOURCES = {
   COINBASE: { name: 'Coinbase', crypto: true },
   ...EXCHANGE_SOURCES,
   CRYPTOCAP: { name: 'CoinMarketCap', crypto: false },
+  VCI: { name: 'Vietcap', crypto: false },
   YAHOO: { name: 'Yahoo Finance', crypto: false },
   FORMULA: { get name() { return t('formula.source'); }, crypto: false }, // follows the UI language
 };
@@ -63,8 +66,8 @@ function decimalsFromTick(tick) {
   return dot < 0 ? 0 : s.length - dot - 1;
 }
 
-async function getJson(url) {
-  const r = await fetch(url);
+async function getJson(url, init) {
+  const r = await fetch(url, init);
   const body = await r.json().catch(() => null);
   if (!r.ok) {
     const err = new Error(body?.error || body?.msg || body?.message || `HTTP ${r.status}`);
@@ -553,9 +556,9 @@ class YahooLive {
   }
 }
 
-// Names of every US stock and ETF from the bundled lists (static mode), for chart titles.
+// Names of every US stock and ETF from the bundled lists, for the watchlist and chart titles (static mode).
 let namesPromise = null;
-function usNames() {
+export function usNames() {
   namesPromise ||= Promise.all(['us-stocks', 'us-etfs'].map((id) => getJson(`data/${id}.json`).catch(() => [])))
     .then((lists) => new Map(lists.flat().map((r) => [r.s, r.n])));
   return namesPromise;
@@ -580,6 +583,20 @@ export const overnightHours = {
   get on() { return store.get('overnight', false); },
   set on(v) { store.set('overnight', !!v); },
 };
+
+/**
+ * What a live trade's % change is measured from: the close before the trade's own session. The polled
+ * quote (server.mjs sparkQuote) is about the last regular session until the next one has traded, so a
+ * pre-market, overnight or first trade of a newer day is measured from that session's close; a trade
+ * of the same day (the session itself, after-hours) from the close before it.
+ */
+export function yahooChangeBase(base, trade) {
+  if (!Number.isFinite(base?.lastClose) || !Number.isFinite(base.sessionTime)) return base?.prevClose ?? null;
+  const day = (t) => Math.floor((t + (base.tzOffset || 0)) / 86400);
+  const overnight = trade.m !== PRE_MARKET && trade.m !== REGULAR_SESSION && trade.m !== AFTER_HOURS;
+  const newer = Number.isFinite(trade.t) && day(trade.t / 1000) > day(base.sessionTime);
+  return newer || (overnight && Number.isFinite(trade.m)) ? base.lastClose : base.prevClose ?? null;
+}
 
 class YahooFeed {
   constructor(ticker, tf) {
@@ -607,14 +624,23 @@ class YahooFeed {
     return apiUrl(`api/yahoo/chart?${p}`);
   }
 
+  // X-Wickline marks the chart request as this page's own (server.mjs trustedRequest): only then the server adds
+  // the overnight bars, which may download from Alpaca with the user's key. Not to another server (apiBase):
+  // a custom header there needs a CORS preflight, which the server refuses.
+  chartInit() {
+    return settings.apiBase.trim() ? undefined : { headers: { 'X-Wickline': '1' } };
+  }
+
   async loadInitial() {
     this.server = (await dataMode()) === 'server';
     // Twelve Data history (static site) is regular-session only, so extended-hours candles
     // wouldn't connect to it: show those trades as the price line instead.
     if (!this.server) this.ext = this.night = false;
-    const res = this.server ? await getJson(this.url(false)) : await tdBars(this.ticker, this.tf);
+    const res = this.server ? await getJson(this.url(false), this.chartInit()) : await tdBars(this.ticker, this.tf);
     this.night = this.night && res.meta?.overnight === true; // no key, not a US stock: overnight trades stay a price line
-    this.lateBars = this.night; // its official overnight bars come after the live ones (chart-view applyBars)
+    // Official bars that can come after newer ones (chart-view applyBars): the overnight ones, and a
+    // day Yahoo sent without a close at first (issue #113).
+    this.lateBars = this.night || (this.server && !!this.tf.daily);
     if (!this.server) {
       this.canLoadMore = res.full;
       const name = (await usNames()).get(this.ticker);
@@ -705,7 +731,7 @@ class YahooFeed {
       if (this.closed) return;
       try {
         if (this.server) {
-          const res = await getJson(this.url(true));
+          const res = await getJson(this.url(true), this.chartInit());
           if (this.closed) return;
           if (!streaming) status('polling');
           bars(res.bars);
@@ -828,6 +854,7 @@ export function createFeed(symbol, tf) {
   if (source === 'COINBASE') return new CoinbaseFeed(ticker, tf);
   if (isExchangeSource(source)) return new ExchangeFeed(source, ticker, tf);
   if (source === 'CRYPTOCAP') return new CryptocapFeed(ticker, tf);
+  if (source === 'VCI') return new VciFeed(ticker, tf);
   return new YahooFeed(ticker, tf);
 }
 
@@ -929,7 +956,7 @@ export async function searchYahoo(query) {
 
 /**
  * Every instrument of a market, with last price and change:
- *  us-stocks (all US-listed stocks), us-etfs, binance, binancef, coinbase, bybit, bybitf, okx, okxf.
+ *  us-stocks (all US-listed stocks), us-etfs, binance, binancef, coinbase, bybit, bybitf, okx, okxf, bitstamp.
  * Returns [{ full, ticker, name, price, change, rank, sector }]; rank = popularity (higher first).
  */
 export async function loadUniverse(id) {
@@ -976,13 +1003,15 @@ export async function loadUniverse(id) {
         };
       });
     }
-    case 'bybit': case 'bybitf': case 'okx': case 'okxf': {
+    case 'bybit': case 'bybitf': case 'okx': case 'okxf': case 'bitstamp': {
       const src = id.toUpperCase();
       return (await exchangeMarket(src)).map((r) => ({
         full: `${src}:${r.ticker}`, ticker: r.ticker + (SOURCES[src].suffix || ''), name: pairName(src, r.base, r.quote),
         price: r.price, change: r.change, rank: r.rank, sector: r.quote || t('feed.otherSector'),
       }));
     }
+    case 'vietnam':
+      return vciUniverse();
     default:
       throw new Error(`Unknown market ${id}`);
   }
@@ -1012,7 +1041,7 @@ export class QuoteStream {
     this.unsubs = [];
     this.symbols = [];
     this.gen = 0;
-    this.yahooBase = new Map(); // ticker -> { prevClose, precision, lastTickAt }
+    this.yahooBase = new Map(); // ticker -> { prevClose, lastClose, sessionTime, tzOffset, precision, lastTickAt }
   }
 
   setSymbols(symbols) {
@@ -1061,7 +1090,9 @@ export class QuoteStream {
     if (by.COINBASE) this.startCoinbase(by.COINBASE, gen);
     for (const src of Object.keys(EXCHANGE_SOURCES)) if (by[src]) streamExchangeQuotes(this, src, by[src], gen);
     if (by.CRYPTOCAP) streamCryptocapQuotes(this, by.CRYPTOCAP, gen);
-    const yahoo = Object.entries(by).filter(([k]) => !SOURCES[k]?.crypto && k !== 'CRYPTOCAP').flatMap(([, v]) => v);
+    if (by.VCI) streamVciQuotes(this, by.VCI, gen);
+    // VCI quotes come from its own price board above, so its symbols are not sent to Yahoo.
+    const yahoo = Object.entries(by).filter(([k]) => !SOURCES[k]?.crypto && k !== 'CRYPTOCAP' && k !== 'VCI').flatMap(([, v]) => v);
     if (yahoo.length) this.startYahoo(yahoo, gen);
   }
 
@@ -1135,7 +1166,8 @@ export class QuoteStream {
         const base = this.yahooBase.get(ticker) || {};
         base.lastTickAt = Date.now();
         this.yahooBase.set(ticker, base);
-        const change = base.prevClose ? ((t.p - base.prevClose) / base.prevClose) * 100
+        const from = yahooChangeBase(base, t);
+        const change = from ? ((t.p - from) / from) * 100
           : Number.isFinite(t.cp) ? t.cp : null; // the stream's own % change (static site)
         this.onQuote(`YAHOO:${ticker}`, { price: t.p, change, precision: base.precision });
       }));
@@ -1143,7 +1175,7 @@ export class QuoteStream {
     const apply = (rows) => {
       for (const r of rows) {
         const base = this.yahooBase.get(r.symbol) || {};
-        Object.assign(base, { prevClose: r.prevClose, precision: r.precision ?? base.precision });
+        Object.assign(base, { prevClose: r.prevClose, lastClose: r.lastClose, sessionTime: r.sessionTime, tzOffset: r.tzOffset, precision: r.precision ?? base.precision });
         this.yahooBase.set(r.symbol, base);
         // Don't overwrite a fresher streamed price with the polled one.
         if (!base.lastTickAt || Date.now() - base.lastTickAt > 60000) {

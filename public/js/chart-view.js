@@ -6,7 +6,7 @@ import * as LWC from '../vendor/lightweight-charts.mjs';
 import { createFeed, tfById, parseSymbol, displayTicker, isCryptoSymbol, sourceName } from './datafeed.js';
 import { tfIdOf } from './timeframes.js';
 import { INDICATORS, PALETTE, UP, DOWN, defaultParams, indicatorLabel, optionLabel, heikinAshi, heikinAshiAt } from './indicators.js';
-import { DrawingLayer, DRAW_COLORS, SYMBOL_SIZE, TOOLS, isSymbol } from './drawings.js';
+import { DrawingLayer, DRAW_COLORS, PaneDrawings, SYMBOL_SIZE, TOOLS, isSymbol } from './drawings.js';
 import { ShiftDragMeasure } from './shift-measure.js';
 import { BarInspector, barChange, barIndexAt, placeBox } from './bar-inspector.js';
 import { PriceAxisActions } from './price-axis-actions.js';
@@ -16,12 +16,14 @@ import { closeFibPanel, fibPanelId, openFibPanel } from './fib-panel.js';
 import { closeAvwapPanel, openAvwapPanel, avwapPanelId } from './avwap-panel.js';
 import { closeVpPanel, openVpPanel, vpPanelId } from './vp-panel.js';
 import { closePointEditor, editablePoints, openPointEditor, pointEditorId, refreshPointEditor } from './point-editor.js';
+import { isFib } from './fib.js';
 import { STROKE_STYLES, STROKE_TOOLS, STROKE_WIDTH, clampWidth, strokeOf } from './stroke.js';
-import { BandFill, Countdown, TradeLines } from './primitives.js';
+import { BandFill, BarShade, Countdown, TradeLines, RangeTags } from './primitives.js';
+import { extendedPart } from './us-session.js';
 import { engine, scriptStore } from './scripts.js';
 import { canRunCommunity } from './community.js';
 import { LIMITS, coerceParams, normalizeColorInput, safeColor, validInputKey } from './script-sanitize.js';
-import { positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout } from './script-settings.js';
+import { bindSettingsSelects, closeSettingsSelects, positionSettingsPanel, readSettingsInput, renderSettingsInputs, settingsKeydown, settingsLayout, visibleParams } from './script-settings.js';
 import { ScriptDrawings } from './script-drawings.js';
 import { collectScriptNotices } from './script-notices.js';
 import { esc, formatNumber, formatVolume, uid, withAlpha, fixed, decimalComma, store } from './util.js';
@@ -33,11 +35,19 @@ import { startDownload, whenDownloaded, formatBytes } from './history.js';
 import { chosenZone, clockSeconds, chartSeconds, crosshairText, tickText } from './time-display.js';
 import { settings as appSettings } from './env.js';
 import { futureTimes } from './future-times.js';
+import { VolumeProfileLayer } from './volume-profile-layer.js';
+import { rangeStart, RANGE_TF } from './chart-range.js';
+import { scaleLines } from './scale-lines.js';
+import { FOLDED, MAIN_STRETCH, PANE_DEFAULT, movePane, paneSize, resizedPanes } from './pane-layout.js';
 
 const DAY = 86400;
 const FLUSH_MS = 100;        // live redraws at most ~10 times per second per chart
 const SCRIPT_MIN_MS = 250;   // user scripts re-run at most ~4 times per second per chart
 const COMPARE_COLORS = ['#FF9800', '#E040FB', '#00BCD4', '#FFEB3B', '#4CAF50', '#F06292'];
+// Price-scale guide lines: muted for the previous close, the candle colors for the day's range.
+const SCALE_LINE_COLORS = {
+  prevClose: '#8B8E98', dayHigh: '#26A69A', dayLow: '#EF5350',
+};
 
 export const CHART_TYPES = ['candles', 'hollow', 'heikin', 'bars', 'line', 'linemarkers', 'stepline', 'area', 'baseline', 'columns']
   .map((id) => [id, t(`chart.type.${id}`)]);
@@ -153,6 +163,12 @@ export function setChartPalette(mode, chart, candles) {
   for (const v of VIEWS) v.restyle(changed);
 }
 
+let sessionShade = false; // pre-market and after-hours have their own background (Theme and colors)
+export function setSessionShade(on) {
+  sessionShade = !!on;
+  for (const v of VIEWS) v.shade.refresh();
+}
+
 // Re-run scripts on every chart when a script is saved or deleted.
 scriptStore.onChange((id) => {
   for (const v of VIEWS) {
@@ -175,7 +191,10 @@ function normalizeIndicator(i) {
     for (const [k, c] of Object.entries(i.colors)) if (/^[A-Za-z_][\w]{0,40}$/.test(k) && safeColor(c, null)) colors[k] = safeColor(c);
   }
   const out = { ...i, id: typeof i.id === 'string' && i.id ? i.id.slice(0, 64) : uid(), colors };
+  if (!(Number.isInteger(i.nth) && i.nth > 1 && i.nth < 1000)) delete out.nth; // which one of its kind (paneKey)
   setHiddenFlag(out, i.hidden === true); // hidden from the legend's eye button
+  out.paneSize = paneSize(i.paneSize); // the height of its own pane (pane-layout.js)
+  if (out.paneSize === undefined) delete out.paneSize;
   if (i.type === 'script') {
     // The script declares its settings when it runs (applyScriptResult coerces them then); keep plain values.
     const params = {};
@@ -193,12 +212,30 @@ function normalizeIndicator(i) {
   return out;
 }
 
+/** A saved price lock: { from, to, unit }, where unit is what the range counts (scaleUnit). Null when it can't be used. */
+function lockOf(l) {
+  if (!l || typeof l !== 'object' || !Number.isFinite(l.from) || !Number.isFinite(l.to) || l.to <= l.from) return null;
+  return { from: l.from, to: l.to, unit: ['percent', 'indexed'].includes(l.unit) ? l.unit : 'price' };
+}
+
 export function normalizeChartState(s = {}) {
+  const lock = lockOf(s.lockRange);
   return {
     symbol: typeof s.symbol === 'string' && s.symbol ? s.symbol.slice(0, 100) : 'BINANCE:BTCUSDT',
     tf: tfIdOf(s.tf) || '1h', // any timeframe (timeframes.js); saved ids stay as they are
     chartType: CHART_TYPES.some(([k]) => k === s.chartType) ? s.chartType : 'candles',
-    logScale: !!s.logScale,
+    // Price scale (the Scale menu): a saved layout's logScale migrates to the mode.
+    scaleMode: ['normal', 'log', 'percent', 'indexed'].includes(s.scaleMode) ? s.scaleMode : s.logScale ? 'log' : 'normal',
+    invertScale: !!s.invertScale,
+    lockScale: !!s.lockScale && !!lock, // the price range is kept with it, so a reload shows the same one
+    lockRange: s.lockScale ? lock : null,
+    // Guide lines and the countdown label on the price scale (the Scale menu's Lines/Labels).
+    lines: {
+      prevClose: !!s.lines?.prevClose,
+      dayHL: !!s.lines?.dayHL,
+      visibleHL: !!s.lines?.visibleHL, // tags at the highest and lowest candle on screen
+    },
+    countdown: s.countdown !== false,
     indicatorLegendCollapsed: s.indicatorLegendCollapsed === true,
     activeStrategy: typeof s.activeStrategy === 'string' && s.activeStrategy ? s.activeStrategy.slice(0, 64) : null, // the strategy shown on the chart
     indicators: (Array.isArray(s.indicators) ? s.indicators : defaultIndicators())
@@ -227,6 +264,10 @@ const ICON_GEAR = '<svg viewBox="0 0 24 24" width="14" height="14"><path fill="c
 const ICON_X = '<svg viewBox="0 0 24 24" width="14" height="14"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
 const ICON_CODE = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_MAX = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const ICON_PANE_UP = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_DOWN = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_MAX = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_PANE_RESTORE = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_POP = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 const ICON_PLAY = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>';
@@ -297,7 +338,7 @@ export function scriptDef(res) {
 // Indicator settings popover (one shared element for all charts)
 // ---------------------------------------------------------------------------
 
-const settings = { el: null, view: null, id: null, anchor: null };
+const settings = { el: null, view: null, id: null, anchor: null, pos: null, drag: null };
 
 function initSettings() {
   if (settings.el) return;
@@ -311,20 +352,57 @@ function initSettings() {
     if (act === 'close') closeSettings(true);
     if (act === 'defaults') settings.view?.resetIndicator(settings.id);
   });
+  settings.el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('input, select, textarea, button, .ss-select-menu')) return;
+    closeSettingsSelects(); // a fixed dropdown menu would stay behind while the panel moves
+    const panel = settings.el;
+    settings.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: parseFloat(panel.style.left) || 0, top: parseFloat(panel.style.top) || 0 };
+    settings.pos = { left: settings.drag.left, top: settings.drag.top };
+    panel.classList.add('dragging');
+    if (panel.setPointerCapture) panel.setPointerCapture(e.pointerId);
+  });
+  settings.el.addEventListener('pointermove', (e) => {
+    const drag = settings.drag;
+    if (!drag || drag.id !== e.pointerId) return;
+    const x = Math.max(8, Math.min(drag.left + e.clientX - drag.x, window.innerWidth - settings.el.offsetWidth - 12));
+    const y = Math.max(8, Math.min(drag.top + e.clientY - drag.y, window.innerHeight - settings.el.offsetHeight - 12));
+    settings.pos = { left: x, top: y };
+    settings.el.style.left = `${x}px`;
+    settings.el.style.top = `${y}px`;
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    settings.el.addEventListener(type, (e) => {
+      if (settings.drag?.id !== e.pointerId) return;
+      settings.drag = null;
+      settings.el.classList.remove('dragging');
+    });
+  }
   document.addEventListener('mousedown', (e) => {
     if (!settings.el.hidden && !settings.el.contains(e.target) && !e.target.closest('[data-act="settings"]')) closeSettings();
   });
   window.addEventListener('resize', () => {
-    if (!settings.el.hidden && settings.anchor) positionSettingsPanel(settings.el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+    if (settings.el.hidden) return;
+    if (settings.pos) {
+      const x = Math.max(8, Math.min(settings.pos.left, window.innerWidth - settings.el.offsetWidth - 12));
+      const y = Math.max(8, Math.min(settings.pos.top, window.innerHeight - settings.el.offsetHeight - 12));
+      settings.pos = { left: x, top: y };
+      settings.el.style.left = `${x}px`;
+      settings.el.style.top = `${y}px`;
+    } else if (settings.anchor) {
+      positionSettingsPanel(settings.el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+    }
   });
 }
 
 export function closeSettings(restoreFocus = false) {
+  closeSettingsSelects();
   if (settings.el) settings.el.hidden = true;
   if (restoreFocus && settings.anchor?.isConnected) settings.anchor.focus();
   settings.view = null;
   settings.id = null;
   settings.anchor = null;
+  settings.pos = null;
+  settings.drag = null;
 }
 
 export const settingsOpen = () => !!settings.el && !settings.el.hidden;
@@ -446,6 +524,7 @@ export class ChartView {
     this.feed = null;
     this.loadGen = 0;
     this.loadingOlder = false;
+    this.range = null; // the footer range last picked (highlighted), cleared when tf or symbol changes
     this.lastCrosshair = null;
     this.hoveredAlertId = null;
     this.live = new Map();      // indicator id -> entry
@@ -460,6 +539,7 @@ export class ChartView {
     this.flushTimer = null;
     this.lastFlush = 0;
     this.lastTickAt = 0;
+    this.tickBars = new Set(); // times of the bars started by a live trade (applyBars)
     this.destroyed = false;
     this.replay = null;          // { all, idx, clock, playing, speed, timer } while replaying
     this.replayPick = false;     // choosing the replay's first candle
@@ -467,16 +547,26 @@ export class ChartView {
     this.paperFills = [];
     this.paperMarkers = null;
     this.drag = null;
+    this.maxPane = null;         // id of the indicator whose pane fills the chart (not saved)
+    this.paneDrag = null;        // the panes' stretch factors while a pointer is down
 
     this.drawings = new DrawingLayer({
       formatPrice: (v) => this.formatPrice(v),
       onToolChange: (t) => this.hooks.onToolChange?.(this, t),
       onSelect: (d) => this.showDrawBar(d),
       onHistoryChange: () => this.hooks.onDrawingHistory?.(this),
+      onReveal: () => this.hooks.onDrawingsReveal?.(this),
+      onPriceOnly: (tool) => this.hooks.onPriceOnlyTool?.(this, tool),
+      paneScale: (key) => this.paneScale(key),
       theme: { bg: THEMES[currentTheme].bg, text: THEMES[currentTheme].strong },
       styleFor: (tool) => templates.defaultStyle(tool),
     });
     this.countdown = new Countdown(this, { up: CANDLES.up, down: CANDLES.down });
+    this.shade = new BarShade(() => this.sessionShading());
+    this.rangeTags = new RangeTags(() => (this.state.lines.visibleHL ? {
+      count: this.bars.length, pointAt: (i) => this.mainPoint(i), format: (v) => this.formatPrice(v),
+      color: THEMES[currentTheme].strong, halo: THEMES[currentTheme].bg,
+    } : null));
     // The future's time points: a series with no values on a hidden scale of its own, so only the
     // time scale sees them (labels, crosshair, drawings). this.bars never holds them (syncFuture).
     this.future = [];
@@ -555,9 +645,9 @@ export class ChartView {
   /** Converts a chart time to real UTC seconds (charts show exchange or local time). */
   utcAt(time) { return time - (this.meta.tzOffset || 0); }
 
-  /** (x, y) of a mouse event relative to the price pane, or null when outside its plot area. */
-  paneCoords(e, allowOutside = false) {
-    const pane = this.chart.panes()[0];
+  /** (x, y) of a mouse event relative to the price pane, or to the indicator pane named `key`; null when outside its plot area. */
+  paneCoords(e, allowOutside = false, key = null) {
+    const pane = key ? this.entryOfPane(key)?.series[0].api.getPane() : this.chart.panes()[0];
     const paneEl = pane?.getHTMLElement();
     if (!paneEl) return null;
     const x = e.clientX - this.chartEl.getBoundingClientRect().left;
@@ -566,10 +656,59 @@ export class ChartView {
     return { x, y };
   }
 
+  // --- drawings on indicator panes (#87) ---
+  // They are saved with the symbol's other drawings, under the name of the pane: the indicator's type or
+  // script, and a number from the second one of a kind on. The number stays with the indicator (inst.nth),
+  // so moving panes or removing the first RSI doesn't give its drawings to the other one.
+  paneKey(inst) {
+    const base = inst.type === 'script' ? `script:${inst.scriptId}` : inst.type;
+    const same = this.state.indicators.filter((i) => i.type === inst.type && i.scriptId === inst.scriptId);
+    const used = new Set();
+    for (const i of same) {
+      if (used.has(i.nth)) delete i.nth; // a copy
+      else if (i.nth) used.add(i.nth);
+    }
+    for (const i of same) {
+      if (i.nth) continue;
+      let n = 1;
+      while (used.has(n)) n++;
+      used.add(n);
+      if (n > 1) i.nth = n;
+    }
+    return inst.nth ? `${base}#${inst.nth}` : base;
+  }
+
+  /** The indicator whose pane has that name, or null while it isn't on the chart or is hidden. */
+  entryOfPane(key) {
+    return this.paneEntries().find((e) => !isHidden(e.inst) && !e.offChart && this.paneKey(e.inst) === key) || null;
+  }
+
+  /** What the drawings on a pane need from it: the series that turns y into a value, and how values read there. */
+  paneScale(key) {
+    const api = this.entryOfPane(key)?.series[0].api;
+    return api ? { series: api, format: (v) => api.priceFormatter().format(v) } : null;
+  }
+
+  /** (x, y) of a mouse event in the pane it is over, with that pane's name (null: the price pane), or null outside them. */
+  drawingPoint(e) {
+    for (const pane of [null, ...this.paneEntries().map((x) => this.paneKey(x.inst))]) {
+      const p = this.paneCoords(e, false, pane);
+      if (p) return { ...p, pane };
+    }
+    return null;
+  }
+
+  /** The crosshair's position with the name of its pane, or undefined where nothing can be drawn. */
+  crosshairPoint(param) {
+    if (!param.point || !param.paneIndex) return param.point;
+    const entry = this.paneEntries().find((e) => e.series[0].api.getPane().paneIndex() === param.paneIndex);
+    return entry && { ...param.point, pane: this.paneKey(entry.inst) };
+  }
+
   middleEraseTarget(e, hit) {
     if (!this.chartEl.contains(hit)) return null;
-    const pane = this.chart.panes()[0]?.getHTMLElement();
-    const point = !this.replayPick && !this.drag && pane?.contains(hit) ? this.paneCoords(e) : null;
+    const inPane = this.chart.panes().some((p) => p.getHTMLElement()?.contains(hit));
+    const point = !this.replayPick && !this.drag && inPane ? this.drawingPoint(e) : null;
     return { layer: this.drawings, host: this.chartEl, point };
   }
 
@@ -690,29 +829,51 @@ export class ChartView {
       this.dragged = false;
       if (e.button !== 0) return;
       if (this.alertLineHit(e)?.label) return; // a title click must not begin a co-located drawing drag
-      const p = this.paneCoords(e);
+      const p = this.drawingPoint(e);
       if (!p || this.replayPick) return;
       if (this.beginPaperDrag(p, e)) return;
       if (!this.drawings.beginDrag(p.x, p.y, e.ctrlKey || e.metaKey)) return;
       this.chart.applyOptions({ handleScroll: false, handleScale: false });
-      const move = (ev) => { const q = this.paneCoords(ev, true); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); };
+      const move = (ev) => {
+        if (!pencil) { const q = this.paneCoords(ev, true, p.pane); if (q) this.drawings.dragMove(q.x, q.y, ev.shiftKey); return; }
+        const all = ev.getCoalescedEvents?.() || []; // every position since the last frame, for a smooth line
+        for (const c of all.length ? all : [ev]) { const q = this.paneCoords(c, true, p.pane); if (q) this.drawings.strokeTo(q.x, q.y); }
+      };
       const up = () => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
-        this.drawings.endDrag();
+        if (pencil) this.drawings.endStroke(); else this.drawings.endDrag();
         this.chart.applyOptions({ handleScroll: true, handleScale: true });
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
     }, true);
     this.chartEl.addEventListener('dblclick', (e) => {
-      const p = this.paneCoords(e);
+      const p = this.drawingPoint(e);
       if (!p || this.replayPick || this.drawings.tool !== 'cursor') return;
-      const id = this.drawings.hitTest(p.x, p.y);
+      const id = this.drawings.hitTest(p.x, p.y, { pane: p.pane });
       if (!id) return;
       e.preventDefault();
       this.drawings.select(id);
       this.openPointEditorFor(this.drawings.selected, { x: e.clientX, y: e.clientY });
+    });
+    // The price axis: a right click opens the Scale menu there, a double click fits the visible
+    // data (Lightweight Charts' own double click only resets the axis).
+    const onPriceAxis = (e) => {
+      const r = this.chartEl.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const left = this.chart.priceScale('left').width();
+      const width = this.chart.timeScale().width();
+      return x >= left + width && x <= left + width + this.chart.priceScale('right').width();
+    };
+    this.chartEl.addEventListener('contextmenu', (e) => {
+      if (!onPriceAxis(e)) return;
+      e.preventDefault();
+      this.hooks.onScaleMenu?.(this, e.clientX, e.clientY);
+    });
+    this.chartEl.addEventListener('dblclick', (e) => {
+      if (!onPriceAxis(e)) return;
+      this.setScaleOption('fit');
     });
     this.chartEl.addEventListener('click', (e) => {
       const start = down;
@@ -722,7 +883,7 @@ export class ChartView {
       if (this.replayPick) { this.pickReplayAt(this.paneCoords(e)); return; }
       const alert = this.alertLineHit(e);
       if (alert) { e.preventDefault(); this.hooks.onEditAlertLine(this, alert.id); return; }
-      this.drawings.handleClick({ point: this.paneCoords(e), shift: e.shiftKey });
+      this.drawings.handleClick({ point: this.drawingPoint(e), shift: e.shiftKey });
     }, true);
 
     this.chart.subscribeCrosshairMove((param) => {
@@ -732,7 +893,7 @@ export class ChartView {
         const id = param.hoveredObjectId;
         this.hoveredAlertId = typeof id === 'string' && id.startsWith(ALERT_LINE_ID_PREFIX) ? id.slice(ALERT_LINE_ID_PREFIX.length) : null;
       }
-      if (real) this.drawings.handleMove(param);
+      if (real) this.drawings.handleMove({ point: this.crosshairPoint(param), sourceEvent: param.sourceEvent });
       if (this.replayPick) this.movePick(param);
       else if (real && !this.drag) this.chartEl.style.cursor = param.point && this.paperHit(param.point.y) ? 'ns-resize'
         : !param.sourceEvent.buttons && this.alertLineHit(param.sourceEvent) ? 'pointer' : '';
@@ -779,9 +940,24 @@ export class ChartView {
     });
     this.q('.qt-qty').addEventListener('change', (e) => this.hooks.onQuickQty?.(this, Number(e.target.value)));
 
-    this.resizeObserver = new ResizeObserver(() => this.positionPaneLegends());
+    // Watches the chart and every indicator pane (watchPanes adds them), so the names move in the
+    // same frame as the line between two panes while it is dragged.
+    this.resizeObserver = new ResizeObserver(() => this.placePaneLegends());
     this.resizeObserver.observe(this.chartEl);
+    this.watchedPanes = new Set();
     this.chartEl.addEventListener('mouseup', () => requestAnimationFrame(() => this.positionPaneLegends()));
+    // A drag of the line between two panes: its end is read on the window, because the pointer may be let go anywhere.
+    this.chartEl.addEventListener('pointerdown', () => {
+      if (this.maxPane || !this.paneEntries().length) return;
+      this.paneDrag = this.paneFactors();
+      const done = () => {
+        window.removeEventListener('pointerup', done, true);
+        window.removeEventListener('pointercancel', done, true);
+        setTimeout(() => this.endPaneDrag()); // after the chart library handled the same event
+      };
+      window.addEventListener('pointerup', done, true);
+      window.addEventListener('pointercancel', done, true);
+    }, true);
 
     const onLegendClick = (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -792,6 +968,9 @@ export class ChartView {
       const id = row.dataset.id;
       if (btn.dataset.act === 'eye') this.setIndicatorHidden(id, !isHidden(this.live.get(id)?.inst));
       else if (btn.dataset.act === 'remove') this.removeIndicator(id);
+      else if (btn.dataset.act === 'pane-up') this.moveIndicatorPane(id, -1);
+      else if (btn.dataset.act === 'pane-down') this.moveIndicatorPane(id, 1);
+      else if (btn.dataset.act === 'pane-max') this.toggleMaxPane(id);
       else if (btn.dataset.act === 'code') this.hooks.onEditScript?.(this, this.live.get(id)?.inst.scriptId);
       else this.openSettings(id, btn);
     };
@@ -858,7 +1037,7 @@ export class ChartView {
   /** The gear on a selected Fib: its levels and options (fib-panel.js). The Fib keeps them in `d.fib`. */
   toggleFibPanel(anchor) {
     const d = this.drawings.selected;
-    if (!d || d.type !== 'fib') return;
+    if (!d || !isFib(d.type)) return;
     if (fibPanelId() === d.id) { closeFibPanel(); return; }
     closeSettings();
     closeDrawTemplates();
@@ -905,12 +1084,18 @@ export class ChartView {
     openPointEditor(anchor, d, {
       title: TOOLS[d.type]?.label || '',
       daily: this.tf.daily,
-      precision: this.meta?.precision ?? 2,
+      precision: d.pane ? this.panePrecision(d.pane) : this.meta?.precision ?? 2,
       decimalComma: (1.5).toLocaleString(locale).includes(','),
       toDisplay: (t) => clockSeconds(this.meta, t, this.tzZone, this.tf.daily),
       fromDisplay: (t) => chartSeconds(this.meta, t, this.tzZone, this.tf.daily),
       onChange: (patch) => this.drawings.updateSelected(patch),
     });
+  }
+
+  /** Decimals for a value on an indicator's pane: its own, or enough for a small one (a MACD of 0.0123). */
+  panePrecision(key) {
+    const def = this.entryOfPane(key)?.def;
+    return def?.format === 'volume' ? 0 : def?.precision ?? Math.max(4, this.meta?.precision ?? 2);
   }
 
   togglePointEditor(anchor) {
@@ -954,11 +1139,11 @@ export class ChartView {
       const input = stroke.querySelector('input');
       if (document.activeElement !== input) input.value = width;
     }
-    bar.querySelector('[data-db="alert"]').hidden = !(d.type === 'hline' || d.type === 'hray');
-    bar.querySelector('.db-colors').hidden = ['fib', 'vprofile', 'long', 'short', 'measure'].includes(d.type);
+    bar.querySelector('[data-db="alert"]').hidden = !!d.pane || !(d.type === 'hline' || d.type === 'hray'); // alerts watch the price
+    bar.querySelector('.db-colors').hidden = isFib(d.type) || ['vprofile', 'long', 'short', 'measure'].includes(d.type);
     const labels = bar.querySelector('[data-db="labels"]');
     labels.hidden = !['long', 'short', 'avwap'].includes(d.type); // a Fib's labels are in its settings
-    bar.querySelector('[data-db="fib"]').hidden = !['fib', 'vprofile'].includes(d.type);
+    bar.querySelector('[data-db="fib"]').hidden = !isFib(d.type) && d.type !== 'vprofile';
     bar.querySelector('[data-db="avwap"]').hidden = d.type !== 'avwap';
     bar.querySelector('[data-db="edit"]').hidden = !editablePoints(d).length;
     const lock = bar.querySelector('[data-db="lock"]');
@@ -1020,6 +1205,8 @@ export class ChartView {
     }
     this.main.attachPrimitive(this.drawings);
     this.main.attachPrimitive(this.countdown);
+    this.main.attachPrimitive(this.shade);
+    this.main.attachPrimitive(this.rangeTags);
     c.panes()[0]?.setPreserveEmptyPane(true);
     this.applyScaleMode();
     this.applyAlertLines();
@@ -1028,6 +1215,14 @@ export class ChartView {
     this.applyPaperLines();
     this.paperMarkers = null;
     this.applyPaperMarkers();
+  }
+
+  /** What BarShade colors: the pre-market and after-hours bars of a US stock or ETF on an intraday chart. */
+  sessionShading() {
+    const m = this.meta;
+    if (!sessionShade || this.tf.daily || m?.exchangeTz !== 'America/New_York' || !['EQUITY', 'ETF'].includes(m.type)) return null;
+    const { preMarket, afterHours } = THEMES[currentTheme];
+    return { bars: this.bars, colorAt: (b) => { const part = extendedPart(b.time); return part && (part === 'pre' ? preMarket : afterHours); } };
   }
 
   baselinePrice() {
@@ -1041,11 +1236,89 @@ export class ChartView {
     return Number.isFinite(min) ? min * 0.98 : 0;
   }
 
+  /**
+   * The price-scale mode to apply: the menu's choice, or the compare default.
+   * A chart with compare symbols is always percent (as before this menu):
+   * a saved layout's explicit log/percent picks are set aside while compares
+   * are present, and only `indexed` keeps overriding.
+   */
+  scaleModeApplied() {
+    const s = this.state;
+    if (this.compareEntries?.size && s.scaleMode !== 'indexed') return 'percent';
+    return s.scaleMode || 'normal';
+  }
+
+  /** What the price scale's numbers count in the applied mode: prices (normal and log), percent, or an index of 100. */
+  scaleUnit() {
+    const m = this.scaleModeApplied();
+    return m === 'percent' || m === 'indexed' ? m : 'price';
+  }
+
+  /**
+   * Applies the scale mode and inversion to the main series only. Autoscale
+   * is NOT touched here: renderAll() runs this after every load, and forcing
+   * auto-scale back on would undo a user's dragged price axis while older
+   * bars are still loading. Autoscale changes happen only in toggleScaleLock().
+   * A lock ends when the scale starts counting something else (prices to percent):
+   * its range would mean other values there.
+   */
   applyScaleMode() {
-    const mode = this.compareEntries.size
-      ? LWC.PriceScaleMode.Percentage
-      : this.state.logScale ? LWC.PriceScaleMode.Logarithmic : LWC.PriceScaleMode.Normal;
-    this.main?.priceScale().applyOptions({ mode });
+    const ps = this.main?.priceScale?.();
+    if (!ps) return;
+    if (this.state.lockScale && this.state.lockRange?.unit !== this.scaleUnit()) this.toggleScaleLock(false);
+    const mode = { normal: LWC.PriceScaleMode.Normal, log: LWC.PriceScaleMode.Logarithmic, percent: LWC.PriceScaleMode.Percentage, indexed: LWC.PriceScaleMode.IndexedTo100 }[this.scaleModeApplied()] ?? LWC.PriceScaleMode.Normal;
+    const invertScale = !!this.state.invertScale, now = ps.options?.();
+    // Setting percent or indexed again turns auto-scale back on in the library: only a change is applied.
+    if (now && now.mode === mode && !!now.invertScale === invertScale) return;
+    // The library keeps the numbers of a locked or dragged range when the mode changes, though a log scale
+    // counts logarithms: the same prices are set again. Percent and indexed go back to auto-scale.
+    const prices = (m) => m === LWC.PriceScaleMode.Normal || m === LWC.PriceScaleMode.Logarithmic;
+    const held = now && now.mode !== mode && !now.autoScale ? ps.getVisibleRange() : null;
+    ps.applyOptions({ mode, invertScale });
+    if (held && prices(now.mode) && prices(mode)) this.setPriceRange(held);
+    else if (held) ps.setAutoScale(true);
+  }
+
+  /**
+   * Shows exactly these prices on the main scale. The library takes the range of a log scale as
+   * logarithms (but gives it back as prices). Their offset is 4, or more for prices under 1:
+   * setting a range of known logarithms and reading its price tells which.
+   */
+  setPriceRange({ from, to }) {
+    const ps = this.main.priceScale();
+    if (this.scaleModeApplied() === 'log') {
+      ps.setVisibleRange({ from: 20, to: 21 });
+      const offset = Math.round(20 - Math.log10(ps.getVisibleRange().from));
+      const log = (p) => (p ? Math.sign(p) * (Math.log10(Math.abs(p) + 10 ** -offset) + offset) : 0);
+      [from, to] = [log(from), log(to)];
+    }
+    ps.setVisibleRange({ from, to });
+  }
+
+  /**
+   * (Re)applies the lock captured when Lock was turned on (freeze-on-lock):
+   * stops auto-scaling and restores that exact price range, so data loads and
+   * time zooming cannot inherit a stale range. The capture happens at toggle
+   * time, never right after setData.
+   */
+  applyScaleLock() {
+    const ps = this.main?.priceScale?.();
+    const range = this.state.lockRange;
+    if (!ps || !this.state.lockScale || !range) return;
+    ps.setAutoScale(false);
+    this.setPriceRange(range);
+  }
+
+  /** Lock/Fit from the Scale menu. Lock freezes the range visible right now. */
+  toggleScaleLock(lock) {
+    const range = lock ? lockOf({ ...this.main?.priceScale?.()?.getVisibleRange(), unit: this.scaleUnit() }) : null;
+    this.state.lockRange = range; // captured before auto-scale goes off, from the bars now on screen
+    this.state.lockScale = !!range; // nothing on screen: there is no range to lock
+    if (range) this.applyScaleLock();
+    else {
+      // One call drives the main series' scale (the right scale it lives on).
+      this.main?.priceScale?.()?.setAutoScale(true);
+    }
   }
 
   applyTheme() {
@@ -1069,6 +1342,9 @@ export class ChartView {
     const p = { time, value: v };
     if (plot.colorFn) p.color = plot.colorFn(i, entry.out, this.bars, plot.key);
     else if (plot.colorsArr?.[i]) p.color = plot.colorsArr[i];
+    // The chart joins the points on both sides of a gap: a line that breaks there hides that piece,
+    // which has the color of the last point before the gap.
+    if (plot.breaks && i + 1 < entry.out[plot.key].length && !Number.isFinite(entry.out[plot.key][i + 1])) p.color = 'rgba(0, 0, 0, 0)';
     return p;
   }
 
@@ -1103,13 +1379,99 @@ export class ChartView {
       price: level, color: def.levelColors?.[k] || THEMES[currentTheme].level,
       lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false,
     }));
-    if (!def.overlay) first.getPane().setStretchFactor(0.3);
     entry.fillPrims = (def.fills || []).map((f) => {
       const prim = new BandFill(() => this.fillArrays(entry, f), f);
       first.attachPrimitive(prim);
       return { prim, target: first };
     });
+    if (def.vpLayer) {
+      // A canvas layer of its own (volume profile): the anchor series stays invisible. The settings
+      // are read through a getter on every frame, so editing them in the dialog applies at once
+      // (onSettingsInput only re-sets the series data; it does not recreate series).
+      const prim = new VolumeProfileLayer(this, () => ({ ...inst.params, ...def.vpLayer }));
+      first.attachPrimitive(prim);
+      entry.layerPrims = [{ prim, target: first }];
+    }
+    if (!def.overlay) first.attachPrimitive(new PaneDrawings(this.drawings, () => this.paneKey(inst))); // gone with the series
     if (isHidden(inst)) applyEntryVisibility(entry); // hidden with the eye button: stays hidden when rebuilt
+  }
+
+  /** The indicators with a pane of their own, top to bottom. */
+  paneEntries() {
+    return this.state.indicators.map((i) => this.live.get(i.id)).filter((e) => !!e?.series?.length && !!e.def && !e.def.overlay);
+  }
+
+  paneFactors() {
+    return {
+      main: this.chart.panes()[0].getStretchFactor(),
+      panes: this.paneEntries().map((e) => ({ id: e.inst.id, factor: e.series[0].api.getPane().getStretchFactor() })),
+    };
+  }
+
+  /**
+   * Puts every indicator pane at its place and saved height, or lets the maximized one fill the chart.
+   * The price pane is always the first. Panes are found through their series: an index is only valid
+   * until the next pane moves. buildLegend calls it, so it runs after every added or removed series.
+   */
+  layoutPanes() {
+    if (this.destroyed) return;
+    const panes = this.paneEntries();
+    const max = panes.some((e) => e.inst.id === this.maxPane) ? this.maxPane : null;
+    panes.forEach((e, k) => {
+      const pane = e.series[0].api.getPane();
+      if (pane.paneIndex() !== k + 1 && k + 1 < this.chart.panes().length) pane.moveTo(k + 1);
+    });
+    if (!this.paneDrag) { // while a separator is dragged the heights are the user's
+      const set = (pane, f) => { if (Math.abs(pane.getStretchFactor() - f) > 1e-9) pane.setStretchFactor(f); };
+      set(this.chart.panes()[0], max ? FOLDED : MAIN_STRETCH);
+      for (const e of panes) {
+        set(e.series[0].api.getPane(), max ? (e.inst.id === max ? MAIN_STRETCH : FOLDED) : (e.inst.paneSize ?? PANE_DEFAULT) * MAIN_STRETCH);
+      }
+    }
+    if (this.el.classList.contains('pane-max') !== !!max) {
+      this.el.classList.toggle('pane-max', !!max);
+      this.chart.applyOptions({ layout: { panes: { enableResize: !max } } });
+    }
+  }
+
+  /** The pointer went up: saves the heights when a separator was dragged, also as the size of the next indicator. */
+  endPaneDrag() {
+    const before = this.paneDrag;
+    this.paneDrag = null;
+    if (this.destroyed || !before) return;
+    const moved = resizedPanes(before, this.paneFactors());
+    if (moved) {
+      for (const [id, size] of moved.sizes) {
+        const inst = this.live.get(id)?.inst;
+        if (inst && size) inst.paneSize = size;
+      }
+      const size = moved.sizes.get(moved.dragged);
+      if (size) store.set('paneSize', size);
+      this.hooks.onChange?.(this);
+    }
+    this.layoutPanes(); // an indicator added or changed during the drag gets its height now
+    requestAnimationFrame(() => this.positionPaneLegends());
+  }
+
+  /** The size a new indicator's pane starts with: the last one dragged. */
+  newPaneSize() {
+    const size = paneSize(store.get('paneSize', null));
+    return size ? { paneSize: size } : {};
+  }
+
+  moveIndicatorPane(id, dir) {
+    const next = movePane(this.state.indicators, this.paneEntries().map((e) => e.inst.id), id, dir);
+    if (!next) return;
+    this.state.indicators = next;
+    this.buildLegend();
+    this.hooks.onChange?.(this);
+  }
+
+  /** The legend's maximize button: one indicator pane fills the chart, and the same button brings the others back. */
+  toggleMaxPane(id) {
+    this.maxPane = this.maxPane === id ? null : id;
+    this.drawings.select(null);
+    this.buildLegend();
   }
 
   fillArrays(entry, f) {
@@ -1128,6 +1490,8 @@ export class ChartView {
     try {
       for (const { prim, target } of entry.fillPrims || []) { try { target.detachPrimitive(prim); } catch { /* gone */ } }
       entry.fillPrims = [];
+      for (const { prim, target } of entry.layerPrims || []) { try { target.detachPrimitive(prim); } catch { /* gone */ } }
+      entry.layerPrims = [];
       entry.levelLines = [];
       try { entry.markersApi?.detach(); } catch { /* gone */ }
       entry.markersApi = null;
@@ -1161,6 +1525,16 @@ export class ChartView {
     for (const { plot, api } of entry.series) {
       api.setData(this.bars.map((_, i) => this.seriesPoint(entry, plot, i)));
     }
+    this.labelBreaks(entry);
+  }
+
+  /** A line that ended before the last bar (Supertrend's other side) has no label on the price axis. */
+  labelBreaks(entry) {
+    for (const { plot, api } of entry.series) {
+      if (!plot.breaks) continue;
+      const on = Number.isFinite(entry.out[plot.key][entry.outLen - 1]);
+      if (api.options().lastValueVisible !== on) api.applyOptions({ lastValueVisible: on });
+    }
   }
 
   // --- script indicators ---------------------------------------------------------------
@@ -1177,7 +1551,8 @@ export class ChartView {
   }
 
   addScript(scriptId) {
-    const inst = { id: uid(), type: 'script', scriptId, params: {} };
+    const inst = { id: uid(), type: 'script', scriptId, params: {}, ...this.newPaneSize() };
+    this.maxPane = null;
     this.state.indicators.push(inst);
     this.addScriptEntry(inst).justAdded = true; // a strategy becomes the one on the chart (applyScriptResult)
     this.buildLegend();
@@ -1438,6 +1813,7 @@ export class ChartView {
   /** Scrolls the chart to show bars a..b (e.g. one backtest trade). */
   focusBars(a, b) {
     const pad = Math.max(10, Math.round((b - a) * 0.6));
+    this.viewResetPending = null; // this view replaces the latest-bars one
     this.chart.timeScale().setVisibleLogicalRange({ from: a - pad, to: b + pad });
   }
 
@@ -1484,6 +1860,8 @@ export class ChartView {
         this.clearFuture(); // set again by renderAll, after the new main series has the bars
         this.main.detachPrimitive(this.drawings);
         this.main.detachPrimitive(this.countdown);
+        this.main.detachPrimitive(this.shade);
+        this.main.detachPrimitive(this.rangeTags);
         this.alertLines = []; this.extLine = null;
         try { this.chart.removeSeries(this.main); } catch { /* gone */ }
         this.main = null;
@@ -1494,17 +1872,23 @@ export class ChartView {
         if (inst.type === 'volume') continue;
         if (inst.type === 'script') this.addScriptEntry(inst); else this.addBuiltinEntry(inst);
       }
-      if (this.bars.length) this.renderAll(false);
+      if (this.bars.length) {
+        this.renderAll(false);
+        this.applyScaleLock(); // the scale went back to auto with the old series
+      }
     } finally {
       this.rebuilding = false;
     }
     this.buildLegend();
+    this.updateScaleLines(); // the new series starts without the old guide lines
   }
 
   // --- public actions (called by the app shell) ----------------------------------------
   setSymbol(full) {
     if (full === this.state.symbol) return;
     this.state.symbol = full;
+    this.range = null;
+    this.toggleScaleLock(false); // a price range belongs to its symbol: the next one trades elsewhere
     this.load();
     this.hooks.onSymbol?.(this, full);
   }
@@ -1512,10 +1896,12 @@ export class ChartView {
   /** Any timeframe: '45m', '4h', or typed forms such as '45', '240', 'D' (see timeframes.js). */
   setTimeframe(tf) {
     const id = tfIdOf(tf);
-    if (!id || id === this.state.tf) return;
+    if (!id || id === this.state.tf) return null;
+    this.range = null; // a range's highlight belongs to the timeframe it was read on
     this.state.tf = id;
-    this.load();
+    const loading = this.load();
     this.hooks.onTimeframe?.(this, id);
+    return loading;
   }
 
   setChartType(type) {
@@ -1524,10 +1910,82 @@ export class ChartView {
     this.hooks.onChange?.(this);
   }
 
-  setLogScale(on) {
+  /** The Scale menu: modes, axis, lines and labels (scale-menu.js). */
+  setScaleOption(key) {
     this.priceAxisActions?.close();
-    this.state.logScale = on;
+    const s = this.state;
+    if (['auto', 'normal', 'log', 'percent', 'indexed'].includes(key)) {
+      s.scaleMode = key === 'auto' ? 'normal' : key;
+      if (key === 'auto') this.toggleScaleLock(false); // also after a lock or a dragged axis: Auto fits the prices again
+    }
+    else if (key === 'invert') s.invertScale = !s.invertScale;
+    else if (key === 'lock') this.toggleScaleLock(!s.lockScale);
+    else if (key === 'fit') this.toggleScaleLock(false);
+    else if (['prevClose', 'dayHL', 'visibleHL'].includes(key)) s.lines[key] = !s.lines[key];
+    else if (key === 'countdown') s.countdown = !s.countdown;
+    else return;
     this.applyScaleMode();
+    this.updateScaleLines();
+    this.rangeTags.refresh();
+    this.applyCountdown();
+    this.hooks.onChange?.(this);
+  }
+
+  /** Draws the price-scale guide lines the Scale menu turned on (scale-lines.js). */
+  updateScaleLines() {
+    const series = this.main;
+    if (!series?.createPriceLine) return;
+    // A rebuilt series (chart type, indicators, theme) drops the old lines with it.
+    if (this.scaleLinesFor !== series) { this.scaleLines = new Map(); this.scaleLinesFor = series; }
+    const want = scaleLines(this.bars, { ...this.state.lines });
+    const keep = new Set(want.map((l) => l.key));
+    for (const [key, line] of this.scaleLines) {
+      if (!keep.has(key)) { series.removePriceLine(line); this.scaleLines.delete(key); }
+    }
+    for (const l of want) {
+      const opts = {
+        price: l.price, title: t(`app.scale.line.${l.key}`), color: SCALE_LINE_COLORS[l.key], lineWidth: 1,
+        lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true,
+      };
+      const line = this.scaleLines.get(l.key);
+      if (line) line.applyOptions(opts); else this.scaleLines.set(l.key, series.createPriceLine(opts));
+    }
+  }
+
+  applyCountdown() {
+    if (this.countdown) this.countdown.enabled = this.state.countdown !== false;
+  }
+
+  /**
+   * Shows a quick range from the footer (chart-range.js): moves to the range's timeframe, loads
+   * older history back to its start (a bounded number of pages, like a replay to a date), then
+   * zooms to it and highlights the button. ALL fits everything loaded.
+   */
+  async showRange(id) {
+    if (this.replay || !this.bars.length) return;
+    const loading = this.setTimeframe(RANGE_TF[id] || id);
+    if (loading) await loading;
+    if (!this.bars.length) return; // the load failed: keep the previous range state
+    // Count back from the last bar, not Date.now(): bar times are chart
+    // times (they carry the feed's timezone offset), and on a weekend the
+    // wall clock sits past the last bar, which would invert a 1D range.
+    // Everything downstream (loadOlder's `from`, setVisibleRange) takes
+    // chart time too, so the target stays in chart seconds throughout.
+    const end = this.bars[this.bars.length - 1].time;
+    const target = rangeStart(id, end);
+    const gen = this.loadGen;
+    if (target == null) {
+      this.chart.timeScale().fitContent();
+    } else {
+      for (let k = 0; k < 15 && this.feed?.canLoadMore && this.bars.length && this.bars[0].time > target; k++) {
+        if (!(await this.loadOlder({ from: target }))) break;
+        if (gen !== this.loadGen) return; // the symbol or timeframe changed meanwhile
+      }
+      if (gen !== this.loadGen || !this.bars.length) return;
+      const last = this.bars[this.bars.length - 1].time;
+      this.chart.timeScale().setVisibleRange({ from: Math.max(target, this.bars[0].time), to: last });
+    }
+    this.range = id;
     this.hooks.onChange?.(this);
   }
 
@@ -1535,7 +1993,8 @@ export class ChartView {
     const def = INDICATORS[type];
     const list = this.state.indicators;
     if (type === 'volume' && list.some((i) => i.type === 'volume')) return false;
-    const inst = { id: uid(), type, params: defaultParams(type), colors: {} };
+    const inst = { id: uid(), type, params: defaultParams(type), colors: {}, ...(def.overlay ? {} : this.newPaneSize()) };
+    if (!def.overlay) this.maxPane = null; // a new pane has to be seen
     for (const plot of def.plots) {
       if (plot.color !== 'auto') continue;
       const used = new Set(list.flatMap((i) => Object.values(i.colors || {})));
@@ -1587,6 +2046,7 @@ export class ChartView {
     if (this.state.activeStrategy === id) this.state.activeStrategy = null; // the last one left takes its place
     this.applyStrategyFocus();
     if (settings.view === this) closeSettings();
+    if (this.maxPane === id) this.maxPane = null;
     this.buildLegend();
     this.hooks.onChange?.(this);
   }
@@ -1867,6 +2327,7 @@ export class ChartView {
         }
       }
       this.bars = bars;
+      this.tickBars.clear();
       if (this.replay) { this.resumeReplayOn(bars); if (this.replay) this.replay.more = !!windowMore; }
       this.feed = f;
       this.main.applyOptions({ priceFormat: this.priceFormat() });
@@ -1946,6 +2407,7 @@ export class ChartView {
         this.replay.idx += older.length;
       }
       this.renderAll(false); // the chart keeps its scroll position when data is prepended
+      if (from == null && this.viewResetPending) this.resetView(); // the latest bars, not yet drawn
       added = older.length;
       return added;
     } catch (e) {
@@ -2075,6 +2537,12 @@ export class ChartView {
     this.applyPaperMarkers();
     this.updateQuickTrade();
     this.updateToLatest();
+    this.applyScaleMode();
+    // resetView() turns every scale back on auto; a frozen lock wins over it. Without a reset
+    // (older bars loaded) the scale keeps its range, also one dragged since.
+    if (resetView) this.applyScaleLock();
+    this.updateScaleLines();
+    this.applyCountdown();
   }
 
   /**
@@ -2091,6 +2559,10 @@ export class ChartView {
       try { s.priceScale().applyOptions({ autoScale: true }); } catch { /* series without a scale */ }
     }
     this.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-5, n - 150), to: n + (this.futureBars || 10) });
+    // The chart applies this range on its next frame, by bar number. Older bars prepended before that
+    // frame would leave the view 1,000 bars back, so loadOlderNow sets it again while this is pending.
+    const mark = this.viewResetPending = {};
+    requestAnimationFrame(() => { if (this.viewResetPending === mark) this.viewResetPending = null; });
   }
 
   /**
@@ -2175,6 +2647,7 @@ export class ChartView {
     } else if (bucket > last.time) {
       const instant = Number.isFinite(utcTime) ? utcTime : time - (Number.isFinite(this.meta.tzOffset) ? this.meta.tzOffset : 0);
       this.bars.push({ time: bucket, utcTime: instant + bucket - time, open: price, high: price, low: price, close: price, volume });
+      this.tickBars.add(bucket);
       this.markDirty(n);
     }
     this.lastTickAt = Date.now();
@@ -2198,17 +2671,24 @@ export class ChartView {
     }
     const lastNew = newBars[newBars.length - 1].time;
     const times = new Set(newBars.map((b) => b.time));
+    for (const t of times) this.tickBars.delete(t); // official now
     // 24/5: the overnight history comes 15 minutes late, after candles built from live trades, so official
     // bars can be missing among them (the feed says when: lateBars). Then take the official tail too.
+    // The same for a daily bar that Yahoo first sent without a close.
     const end = this.bars[this.bars.length - 1].time;
     const late = !!this.feed?.lateBars && newBars.some((b) => b.time < end && this.indexOfTime(b.time) < 0);
+    // A day the chart has and this answer lacks (its close went missing at Yahoo) stays, unless live
+    // trades started it: futures on a Sunday evening count for Monday.
+    const kept = this.feed?.lateBars && this.tf.id === '1D'
+      ? this.bars.filter((b) => b.time >= first && b.time <= lastNew && !times.has(b.time) && !this.tickBars.has(b.time)) : [];
+    for (const b of kept) times.add(b.time);
 
     for (let i = this.bars.length - 1; i >= 0 && this.bars[i].time >= first; i--) {
       const t = this.bars[i].time;
       if (late || (t <= lastNew && !times.has(t))) {
         // Bars built from ticks don't line up with the official ones: take the official tail.
         const ahead = this.bars.filter((b) => b.time > lastNew);
-        this.bars = this.bars.filter((b) => b.time < first).concat(newBars.map((b) => ({ ...b })), ahead);
+        this.bars = this.bars.filter((b) => b.time < first).concat([...newBars.map((b) => ({ ...b })), ...kept].sort((a, b) => a.time - b.time), ahead);
         this.renderAll(false);
         return;
       }
@@ -2253,8 +2733,10 @@ export class ChartView {
         entry.out = entry.def.calc(this.bars, entry.inst.params, { tfSec: this.tf.sec });
         entry.outLen = n;
         for (const { plot, api } of entry.series) {
-          for (let i = from; i < n; i++) api.update(this.seriesPoint(entry, plot, i), i < prevLen - 1);
+          // A line that breaks can end with this bar, which changes the point before it.
+          for (let i = plot.breaks ? Math.max(0, from - 1) : from; i < n; i++) api.update(this.seriesPoint(entry, plot, i), i < prevLen - 1);
         }
+        this.labelBreaks(entry);
       }
       for (const e of this.compareEntries.values()) this.renderCompare(e);
       this.seriesLen = n;
@@ -2265,6 +2747,7 @@ export class ChartView {
     this.syncFuture(); // a new bar moves the empty future along; a tick inside the last bar does nothing
     this.drawings.setBars(this.bars, 10 ** -(this.meta?.precision ?? 2));
     this.updateLegend(this.lastCrosshair);
+    this.updateScaleLines(); // day high/low follow the live bar
     this.updateQuickTrade();
     this.hooks.onUpdate?.(this);
   }
@@ -2420,6 +2903,7 @@ export class ChartView {
     const range = this.chart.timeScale().getVisibleLogicalRange();
     const width = range ? Math.max(30, range.to - range.from) : 150;
     this.renderAll(false, true);
+    this.viewResetPending = null; // this view replaces the latest-bars one
     this.chart.timeScale().setVisibleLogicalRange({ from: i - width * 0.8, to: i + width * 0.2 });
     this.replay.clock = this.replayClock();
     this.q('.replay-bar').hidden = false;
@@ -2687,6 +3171,13 @@ export class ChartView {
   }
 
   buildLegend() {
+    this.layoutPanes();
+    const panes = this.paneEntries().map((e) => e.inst.id);
+    const max = panes.includes(this.maxPane) ? this.maxPane : null;
+    const paneBtn = (act, key, icon) => `<button data-act="${act}" title="${t(key)}" aria-label="${t(key)}">${icon}</button>`;
+    // Only the moves that are possible: an arrow that leads nowhere would leave a blank space in the row.
+    const moveBtns = (id) => (panes.length < 2 || max || !panes.includes(id) ? '' : (panes[0] === id ? '' : paneBtn('pane-up', 'chart.paneUp', ICON_PANE_UP))
+      + (panes.at(-1) === id ? '' : paneBtn('pane-down', 'chart.paneDown', ICON_PANE_DOWN)));
     const overlayBox = this.q('.lg-ind');
     const paneBox = this.q('.pane-legends');
     overlayBox.innerHTML = '';
@@ -2710,8 +3201,11 @@ export class ChartView {
       row.innerHTML = `<span class="lg-name">${esc(this.entryLabel(entry))}</span>
         <span class="lg-vals">${entry.error ? `<span class="lg-err">⚠ ${esc(entry.error)}</span>` : ''}</span>
         <span class="lg-actions">
+          ${max === entry.inst.id ? paneBtn('pane-max', 'chart.paneRestore', ICON_PANE_RESTORE) : ''}
           <button data-act="eye" title="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-label="${t(hidden ? 'chart.indShow' : 'chart.indHide')}" aria-pressed="${!hidden}">${hidden ? ICON_EYE_OFF : ICON_EYE}</button>
           ${entry.script ? `<button data-act="code" title="${t('chart.editScript')}" aria-label="${t('chart.editScript')}">${ICON_CODE}</button>` : ''}
+          ${moveBtns(entry.inst.id)}
+          ${!max && panes.includes(entry.inst.id) ? paneBtn('pane-max', 'chart.paneMax', ICON_PANE_MAX) : ''}
           <button data-act="settings" title="${t('common.settings')}" aria-label="${t('common.settings')}">${ICON_GEAR}</button>
           <button data-act="remove" title="${t('common.remove')}" aria-label="${t('common.remove')}">${ICON_X}</button>
         </span>`;
@@ -2722,6 +3216,7 @@ export class ChartView {
       } else {
         const wrap = document.createElement('div');
         wrap.className = 'pane-legend';
+        wrap.hidden = !!max && entry.inst.id !== max; // folded away while another pane is maximized
         wrap.append(row);
         paneBox.append(wrap);
         entry.paneLegend = wrap;
@@ -2742,14 +3237,31 @@ export class ChartView {
   }
 
   positionPaneLegends() {
-    if (this.destroyed) return;
+    this.watchPanes(this.placePaneLegends());
+  }
+
+  /** Puts each indicator's name at the top of its pane. Returns the panes' elements. */
+  placePaneLegends() {
+    const shown = new Set();
+    if (this.destroyed) return shown;
     const top0 = this.chartEl.getBoundingClientRect().top;
     for (const entry of this.live.values()) {
       if (!entry.paneLegend) continue;
       let paneEl = null;
       try { paneEl = entry.series[0].api.getPane().getHTMLElement(); } catch { /* being removed */ }
-      if (paneEl) entry.paneLegend.style.top = `${paneEl.getBoundingClientRect().top - top0 + 4}px`;
+      if (!paneEl) continue;
+      shown.add(paneEl);
+      entry.paneLegend.style.top = `${paneEl.getBoundingClientRect().top - top0 + 4}px`;
     }
+    return shown;
+  }
+
+  /** Starts watching new panes only: watching one again would report it again, without end. */
+  watchPanes(els) {
+    if (this.destroyed) return;
+    for (const el of this.watchedPanes) if (!els.has(el)) this.resizeObserver.unobserve(el);
+    for (const el of els) if (!this.watchedPanes.has(el)) this.resizeObserver.observe(el);
+    this.watchedPanes = els;
   }
 
   updateLegend(param) {
@@ -2784,7 +3296,6 @@ export class ChartView {
 
     for (const entry of this.live.values()) {
       if (!entry.row || !entry.out || entry.error) continue;
-      if (isHidden(entry.inst)) { entry.row.querySelector('.lg-vals').innerHTML = ''; continue; }
       const k = Math.min(i, (entry.outLen ?? bars.length) - 1);
       let html = entry.series.map(({ plot }) => {
         const v = entry.out[plot.key]?.[k];
@@ -2813,18 +3324,11 @@ export class ChartView {
   }
 
   // --- indicator settings ----------------------------------------------------------
-  openSettings(id, anchor) {
-    initSettings();
-    const entry = this.live.get(id);
-    if (!entry?.def) return;
+  /** The settings panel's body (title, fields, actions); re-rendered when conditional fields flip. */
+  settingsBody(entry) {
     const { inst, def } = entry;
-    const el = settings.el;
     const colorPlots = def.plots.filter((p) => p.editable !== false && !p.colorFn && !p.colorsArr);
-    el.classList.toggle('script-settings-grouped', settingsLayout(def.params).grouped);
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-labelledby', 'study-settings-title');
-    // The reusable renderer escapes script metadata and keeps the existing data-param edit path.
-    el.innerHTML = `
+    return `
       <div class="pop-title" id="study-settings-title">${esc(def.name)}</div>
       ${renderSettingsInputs(def.params, inst.params, { optionLabel, normalizeColorInput })}
       ${colorPlots.map((p) => `
@@ -2836,12 +3340,29 @@ export class ChartView {
         <button class="btn-ghost" data-act="defaults">${t('chart.defaults')}</button>
         <button class="btn-primary" data-act="close">${t('common.done')}</button>
       </div>`;
+  }
+
+  openSettings(id, anchor) {
+    initSettings();
+    const entry = this.live.get(id);
+    if (!entry?.def) return;
+    const { inst, def } = entry;
+    const el = settings.el;
+    el.classList.toggle('script-settings-grouped', settingsLayout(def.params).grouped);
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-labelledby', 'study-settings-title');
+    // The reusable renderer escapes script metadata and keeps the existing data-param edit path.
+    closeSettingsSelects();
+    el.innerHTML = this.settingsBody(entry);
+    bindSettingsSelects(); // custom dropdowns (delegated; idempotent)
     el.hidden = false;
     settings.view = this;
     settings.id = id;
     settings.anchor = anchor;
+    settings.pos = null;
+    settings.drag = null;
     positionSettingsPanel(el, anchor, { width: window.innerWidth, height: window.innerHeight });
-    el.querySelector('input, select, textarea, button')?.focus({ preventScroll: true });
+    el.querySelector('input:not([type="hidden"]), select, textarea, button')?.focus({ preventScroll: true });
   }
 
   onSettingsInput(id, t) {
@@ -2854,10 +3375,36 @@ export class ChartView {
       t.setAttribute('aria-invalid', String(v === undefined));
       const current = Object.hasOwn(entry.inst.params, spec.key) ? entry.inst.params[spec.key] : undefined;
       if (v === undefined || v === (current ?? spec.def)) return;
+      // Conditional fields (`when`): note what is shown now, so an edit that flips visibility
+      // (e.g. Session → Custom) re-renders the panel, while typing in a shown field does not
+      // (the caret would be lost).
+      const shownBefore = entry.def.params.some((p) => p.when) ? visibleParams(entry.def.params, entry.inst.params).map((p) => p.key).join(',') : null;
       entry.inst.params[spec.key] = v;
       if (this.bars.length) this.computeAndSet(entry);
       const name = entry.row?.querySelector('.lg-name');
       if (name) name.textContent = this.entryLabel(entry);
+      if (shownBefore !== null && visibleParams(entry.def.params, entry.inst.params).map((p) => p.key).join(',') !== shownBefore) {
+        const el = settings.el, scrollTop = el.scrollTop;
+        closeSettingsSelects();
+        el.innerHTML = this.settingsBody(entry);
+        el.scrollTop = scrollTop;
+        if (settings.pos) { // a dragged panel stays where the user put it, clamped to the window
+          const x = Math.max(8, Math.min(settings.pos.left, window.innerWidth - el.offsetWidth - 12));
+          const y = Math.max(8, Math.min(settings.pos.top, window.innerHeight - el.offsetHeight - 12));
+          el.style.left = `${x}px`;
+          el.style.top = `${y}px`;
+        } else if (settings.anchor) positionSettingsPanel(el, settings.anchor, { width: window.innerWidth, height: window.innerHeight });
+        // Refocus the edited control (the swapped DOM dropped it): the dropdown button for
+        // selects, else the control carrying this data-param, restoring the caret for text.
+        const wrap = [...el.querySelectorAll('.ss-dropdown')].find((w) => w.dataset.select === spec.key);
+        const ctl = wrap?.querySelector('.ss-select-btn') ?? [...el.querySelectorAll('[data-param]')].find((n) => n.dataset.param === spec.key);
+        if (ctl) {
+          ctl.focus({ preventScroll: true });
+          if ((spec.type === 'text' || spec.type === 'textarea') && typeof ctl.value === 'string') {
+            try { ctl.setSelectionRange(ctl.value.length, ctl.value.length); } catch { /* no caret API */ }
+          }
+        }
+      }
     } else if (t.dataset.color) {
       const plot = entry.def.plots.find((p) => p.key === t.dataset.color && p.editable !== false && !p.colorFn && !p.colorsArr);
       const color = normalizeColorInput(t.value);

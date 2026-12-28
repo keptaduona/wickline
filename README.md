@@ -27,7 +27,7 @@ A free, open-source charting platform.
   - Every pair on Binance (3,000+), Binance Futures (800+), Coinbase (500+), Bybit and OKX (spot and perpetuals, 500 to 1,200 each).
 - **Curated lists:** 283 hand-picked instruments in 12 groups (world indices, European and Asian stocks, forex, commodities, futures, bond yields…).
 - **Live screeners:** top gainers, losers, most active, trending, and more.
-- **Symbol search:** one box searches every source at once (stocks, funds, indices, forex, futures and every crypto exchange). Each result shows its exchange and where its data comes from (Yahoo, Binance, Binance Futures, Coinbase, Bybit, OKX). Forex-style metal codes work too: XAUUSD and XAGUSD find gold and silver futures.
+- **Symbol search:** one box searches every source at once (stocks, funds, indices, forex, futures and every crypto exchange). Each result shows its exchange and where its data comes from (Yahoo, Binance, Binance Futures, Coinbase, Bybit, OKX, Vietcap). Chips under the box filter by asset class (stocks, indices, crypto, forex, futures, or your watchlist) and a menu filters by data venue. Forex-style metal codes work too: XAUUSD and XAGUSD find gold and silver futures.
 - **Formula charts:** type a spread or ratio in the search, such as `GC=F/SI=F`, `(AAPL+MSFT)/2` or `BINANCE:BTCUSDT-BINANCEF:BTCUSDT`, and pick **Chart formula** (the top result). It uses `+ - * /`, brackets, minus signs and numbers, with up to 10 symbols. Put a ticker with a dash in quotes: `"BTC-USD"/"ETH-USD"`. Each symbol comes from its own source on the chart's timeframe; candles are kept only where every symbol has one, and update live when any of them trades. A formula works like any symbol: watchlists, alerts, indicators, drawings, replay, backtests and saved layouts. Click a symbol in the formula to see its results, and pick one to set its market (it becomes `YAHOO:TSLA`, for example); a formula whose symbols all have a market charts without looking them up. Click the title to edit it.
 - **Network proxy** for places where Yahoo, Binance or GitHub are blocked: the desktop app uses your system proxy, or an HTTP or SOCKS5 proxy you set (Clash, v2rayN…). Every data source, news and the update check go through it, and a change applies at once. See [Using a proxy](#using-a-proxy).
 
@@ -96,13 +96,15 @@ A free, open-source charting platform.
   - Or type a number on the chart (45, 240, 4h, 1D) and press Enter.
 - **Display:**
   - Log or percent scale.
+  - **High and low of the visible range** (the scale button right of **Auto / Log / %** → Labels): tags at the highest and lowest price on screen. They follow as you scroll and zoom.
+  - The range buttons in the bottom bar (1D to ALL) can be turned off under ⚙.
   - **Chart time** (⚙ → Chart time): the time axis, crosshair, replay clock and strategy tester in the exchange's own time (the default), your computer's, UTC, or a named zone, which the settings list shows with its distance from UTC. The status-bar clock and the panels' updated time follow it when you pick a zone; with exchange time they stay on the computer's clock. Daily and longer charts keep their session dates.
   - **Future bars** (⚙ → Future bars): empty bars right of the last candle, 10 by default (0 turns them off, up to 500). The time axis shows their dates, so you can scroll there and place drawings at future times; a drawing keeps its exact time after a reload and once that candle exists. They follow the timeframe: daily charts skip weekends for markets closed then (crypto keeps all 7 days), intraday stock charts jump from the close to the next open, and months step by calendar month. They are time labels only: indicators, scripts, alerts, backtests and downloads never see them, and a replay shows none. The setting is also the empty margin a chart opens with.
   - **Compare** other symbols on the same chart.
   - A bar-close countdown.
   - Light and dark themes, with five presets (Crimson, Ember, Dusk, Signal, Ink).
   - **Every color is yours to pick:** accent, background, panels, text, chart background, grid, crosshair, up/down candles, wicks and line charts. Open the palette button in the header.
-- **Extended hours:** on intraday stock charts, pre-market and after-hours trades build candles too, with full history (the **Ext** button turns it off). Overnight trades (20:00–04:00 New York time) have no free candle history, so they show as an "Overnight" price line, as do all extended-hours trades on daily and longer charts. With an Alpaca key, the **24/5** button (off by default) shows the overnight session as candles too: its history comes from Alpaca's overnight bars (15 minutes delayed, like the rest of the free plan), the newest minutes from live trades.
+- **Extended hours:** on intraday stock charts, pre-market and after-hours trades build candles too, with full history (the **Ext** button turns it off). Overnight trades (20:00–04:00 New York time) have no free candle history, so they show as an "Overnight" price line, as do all extended-hours trades on daily and longer charts. With an Alpaca key, the **24/5** button (off by default) shows the overnight session as candles too: its history comes from Alpaca's overnight bars (15 minutes delayed, like the rest of the free plan), the newest minutes from live trades. Under **Theme and colors**, a checkbox gives pre-market and after hours their own background colors on US stock charts (off by default).
 
 **Indicators**
 - **100 built in, by category:**
@@ -116,6 +118,7 @@ A free, open-source charting platform.
   - **Volatility:** ATR, Historical Volatility, BB Width, Standard Deviation, ATR %, Chaikin Volatility, Ulcer Index, Mass Index, Relative Volatility Index.
 - Shaded bands and clouds; every setting and color is editable.
 - **Hide without removing:** the eye button next to an indicator in the legend hides everything it draws (lines, bands, markers, trade lines) and brings it back with the same settings. With two or more indicators, the eye next to the symbol hides or shows them all at once.
+- **Pane buttons:** hover an indicator's name in its pane for buttons that move the pane up or down, or maximize it over the other panes and bring them back. Drag the line between two panes to change their heights. Order and heights are saved with the chart.
 - **Indicator templates** (Indicators → **Templates**): save a chart's indicators and strategies with their settings and colors under a name, then put the same set on any chart with a click. Using a template replaces the chart's indicators.
 - **Your own indicators in JavaScript**, with a built-in editor. See [below](#writing-your-own-indicators).
 - **Community scripts:** browse indicators and strategies other traders published (Indicators → **Community**), sort by most liked or newest, and add one to your chart with a click. Publish your own from the script editor. See [Sharing scripts](#sharing-scripts-with-everyone).
@@ -151,18 +154,21 @@ A free, open-source charting platform.
 **Drawing & alerts**
 - **Drawing tools:**
   - **Lines:** trend line, ray, extended line, arrow.
+  - **Pencil:** press and drag to draw by hand (`Alt+D`). It stays on until `Esc`.
   - **Levels:** horizontal line, horizontal ray, vertical line, anchored VWAP (the volume-weighted average price from the bar you click on). An anchored VWAP can also show selectable 1σ/2σ/3σ deviation bands (volume-weighted standard deviation), with its own gear panel.
-  - **Shapes & text:** rectangle, parallel channel, text.
+  - **Shapes & text:** rectangle, parallel channel, text, price note.
   - **Arrow symbols:** up and down arrows with an optional label (a count, a note…) and an adjustable size; the label and the arrow scale together.
   - **Volume:** fixed-range volume profile — click the start and end bars to see volume by price, with POC and the value area (VAH/VAL). It stays anchored to that range and recalculates if you drag either end. Its gear sets placement (bars grow left or right), width (% of the box), row layout (a fixed number of rows, or ticks per row), volume type (up/down or total), how a bar's volume spreads across rows (uniform, or a normal curve centred in the bar), value-area volume %, the up/down and value-area colors, and which of VAH, VAL, POC to show — each level has its own line-color picker.
-  - **Analysis:** Fibonacci retracement, measure, long position, short position (click the entry, then the target; or click twice in one spot for a ready-made one).
+  - **Analysis:** Fibonacci retracement, trend-based fib extension (three clicks: the move's start, its end, then where the levels start), fib channel (two clicks for its line, a third for its width), measure, long position, short position (click the entry, then the target; or click twice in one spot for a ready-made one).
+- **On indicator panes too:** every tool except the positions, anchored VWAP and volume profile also draws on an indicator's pane (a trendline on the RSI, a level on the MACD), in that indicator's values. These drawings are saved with the symbol under the indicator's name: they leave the chart with the indicator and return when it is added again.
+- **Hide all drawings:** the eye in the drawing toolbar hides every drawing on every chart and shows them again. Picking a tool also shows them.
 - **Editing:** drag drawings and their handles. Change colors from the drawing's toolbar, and hide the labels of a position or anchored VWAP there too. Duplicate a drawing (`Ctrl+D`), or lock it so it can't be dragged by accident (it can still be edited and deleted).
 - **Style templates:** the bookmark button in a drawing's toolbar saves its look (color, line style, thickness, Fib levels) under a name for that tool, and applies a saved one to the selected drawing. **Use for new drawings** makes it the look every new drawing of that tool starts with; **Reset default** goes back to the standard look.
 - **Undo / redo:** `Ctrl+Z` takes back the last change to a chart's drawings (placing, moving, resizing, restyling, deleting, clearing all), `Ctrl+Y` or `Ctrl+Shift+Z` puts it back. Each chart keeps the last 100 steps per symbol while the app is open.
 - **Favorite drawing tools:** star a tool in its menu to add it to a floating bar, in the order you star them. Click an icon to draw, or drag the grip to move the bar within the chart area. A long bar scrolls horizontally (the mouse wheel works too). Favorites and the bar's position are saved and shared with pop-out windows; unstar the last tool to hide the bar.
 - **Exact values:** double-click a drawing (or press the pencil in its toolbar) to type the price and date of each of its points, the entry, target and stop of a position, and a label for a line, level or rectangle, placed at its left, middle or right.
 - **Magnet:** the magnet button in the drawing toolbar cycles **off → weak → strong**. Weak snaps a point you place or drag to the bar's open, high, low or close when the pointer is close to it; strong always snaps to the nearest of the four. A ring shows where it is snapping.
-- **Fib retracement settings:** the gear on a selected Fib opens its levels and options. Change a level's number (0.5 is 50%; "50%" works too), color, or turn it off; add or remove levels; show or hide the trend line, level numbers, prices and the background; extend the lines to the left or right; and space the levels on a log scale.
+- **Fib retracement settings:** the gear on a selected Fib opens its levels and options. Change a level's number (0.5 is 50%; "50%" works too), color, or turn it off; add or remove levels; show or hide the trend line, level numbers, prices and the background; extend the lines to the left or right; reverse the levels (0 and 1 swap ends); and space the levels on a log scale.
 - **Line style:** a selected trend line, ray, extended line, arrow, channel or level line can be solid, dashed or dotted, and any thickness from 1 to 20 px, from the drawing's toolbar.
 - **Level lines on demand:** hold **Shift** while placing or dragging a trend line, ray, extended line, arrow or channel and it snaps to exactly 0°.
 - **Price alerts:** crossing, crossing up or crossing down. You get a sound, an on-screen message and an optional desktop notification. Create them from a horizontal line with one click.
@@ -246,6 +252,7 @@ npx serve public
 
 **The desktop app and `npm start` need no API key.** They come with a small built-in server (`server.mjs`, Node.js 22+, no dependencies unless it goes through a [proxy](#using-a-proxy)). It reads Yahoo Finance and Nasdaq for stocks, and the exchanges' public feeds for crypto.
 - **Yahoo** supplies stocks, ETFs, indices, forex and futures: history, live trades, screeners, news, the economic calendar and earnings.
+- **Vietcap (VCI)** supplies Vietnamese stocks (HOSE, HNX, UPCOM) and the VN indices, no key needed, through the server: `VCI:HPG`, `VCI:VNINDEX`. Its API only answers its own site, so the server asks it instead.
 - **Binance, Binance Futures, Coinbase, Bybit and OKX** supply crypto, with every trade in real time.
 - **CoinGecko** (its free API, no key) supplies the crypto heatmap's market caps and changes, fetched at most every 3 minutes.
 - **CoinMarketCap** (the data its own website uses, no key) supplies crypto market cap and dominance (`CRYPTOCAP:TOTAL`, `CRYPTOCAP:BTC.D`…), daily since 2013. It's kept on your computer, so after the first load only new days are fetched, at most once an hour.
@@ -271,6 +278,29 @@ A chart first loads a recent stretch, and you can scroll or replay further back.
 - **Size limit** (2 GB by default, under ⚙ → Downloaded history): when it's full, the symbols you haven't opened for longest are deleted first. You can also turn automatic downloads off, or delete everything.
 
 The desktop app keeps it in its own data folder. With `npm start` it goes to `~/.wickline` (set `WICKLINE_DATA_DIR` for another folder).
+
+### Local MCP server
+
+Wickline can serve a local, read-only MCP server so AI agents (Claude Code, Codex, OpenCode, …) can read your open charts and query market data. It is **off by default**: turn it on under ⚙ → **Local MCP server**, or start with `WICKLINE_MCP=1 npm start`. It listens on loopback only and uses a fresh token on every launch, kept in the `0600` discovery file `mcp.json` next to your data.
+
+In the desktop app, **Copy setup** (under the switch) puts the ready entry for your agent's MCP settings on the clipboard. The installed app needs nothing else; the Windows portable and the Linux AppImage need [Node.js](https://nodejs.org) to run the launcher.
+
+From a source checkout, point the client at the stdio launcher, which finds the running app by itself:
+
+```json
+{
+  "mcpServers": {
+    "wickline": {
+      "command": "node",
+      "args": ["/path/to/wickline/mcp.mjs"]
+    }
+  }
+}
+```
+
+(`npm run mcp` from the Wickline folder works too.) Clients that speak Streamable HTTP can POST to `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <token>` from `mcp.json`.
+
+Tools: `get_workspace` (open panes and watchlists), `get_bars`, `get_indicators`, `get_annotations`, `get_trading_state`, and `query_market` (quotes, search, screener, options, heatmap, news, calendar, cryptocap — with an optional `limit` so answers stay small). Nothing can write: no orders, drawings, alerts or settings are ever changed.
 
 ### Website version: optional Twelve Data key
 
@@ -314,7 +344,7 @@ A static site can also skip the key by pointing at someone's running server unde
 | `Alt+T` · `Alt+H` · `Alt+V` | Trend line · horizontal line · vertical line |
 | `Alt+R` · `Alt+C` · `Alt+X` | Rectangle · parallel channel · text |
 | `Alt+F` · `Alt+M` · `Alt+W` | Fib retracement · measure · anchored VWAP |
-| `Alt+P` | Fixed-range volume profile |
+| `Alt+P` · `Alt+D` | Fixed-range volume profile · pencil |
 | `Alt+↑` · `Alt+↓` | Arrow up · arrow down (type its label right after placing it) |
 | `Shift` (while drawing) | Snap the line you are placing or dragging to 0° |
 | `↑` · `↓` | After clicking the watchlist or Markets: previous · next symbol there |

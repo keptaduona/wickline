@@ -20,6 +20,8 @@ export const settings = {
   get tdRate() { return Number(store.get('tdRate', 8)) || 8; },
   /** The clock chart labels use: 'exchange' (the default), 'local', 'utc' or an IANA zone name. */
   get chartTimeZone() { return store.get('chartTimeZone', 'exchange'); },
+  /** The 1D … ALL buttons in the footer (issue #105). */
+  get rangeBar() { return store.get('rangeBar', true) !== false; },
   /** Empty bars right of the last candle, with dates on the time axis (issue #31); 0: none. */
   get futureBars() { return futureBarsSetting(store.get('futureBars', FUTURE_BARS_DEFAULT)); },
   set(key, value) {
@@ -62,6 +64,9 @@ export function dataMode() {
 
 export const isServerMode = () => mode === 'server';
 
+/** Whether the server (once dataMode() has answered) offers a feature, e.g. 'bitstamp'. */
+export const serverHas = (feature) => mode === 'server' && features.includes(feature);
+
 /**
  * This page's version, as its own server reports it (the desktop app, `npm start`), or null when
  * unknown. A server elsewhere (apiBase) may run a different version than this page.
@@ -73,3 +78,6 @@ export const appVersion = () => (settings.apiBase.trim() ? null : version);
  * page came from: its history endpoints answer nothing else.
  */
 export const hasHistory = () => mode === 'server' && features.includes('history') && !settings.apiBase.trim();
+
+/** Whether this page's own server exposes the local MCP bridge (lib/mcp.mjs). */
+export const hasMcp = () => mode === 'server' && features.includes('mcp') && !settings.apiBase.trim();

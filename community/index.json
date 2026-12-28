@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-09T12:50:03Z",
+  "updated": "2026-12-10T21:21:32Z",
   "scripts": [
     {
       "id": "wickline-ema-cross-signals",
@@ -446,6 +446,27 @@
       "file": "scripts/81-linear-regression-channel.js",
       "size": 1709,
       "sha256": "8bbfb5b6ce4bd7e2cc71f650e1c7ecb1a7cb2b5cbcbde871b45e968ecf80bb94"
+    },
+    {
+      "id": "85-quad-stochastic",
+      "issue": 85,
+      "name": "Quad Stochastic",
+      "description": "Quad Stochastic %D\nCombines 4 lookback periods: 9, 20, 40, 60\nKPeriod, DPeriod=3, slowing_period=3, Simple smoothing\nInspired by daytradingradio, who loads 4 stoch. indicators separately",
+      "kind": "indicator",
+      "tags": [
+        "stochastic",
+        "momentum",
+        "overbought",
+        "oversold",
+        "multi-timeframe"
+      ],
+      "author": "opsec-ai",
+      "created": "2026-12-10T21:20:53Z",
+      "updated": "2026-12-10T21:21:32Z",
+      "likes": 0,
+      "file": "scripts/85-quad-stochastic.js",
+      "size": 1597,
+      "sha256": "e75c5358124fa96db6dd130d7c39e6afc8f49169bb8697c335ee6b3a1e812a65"
     }
   ]
 }

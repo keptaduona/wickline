@@ -7,6 +7,11 @@
 # installer and the Linux AppImage use to update themselves (desktop/updater.mjs). GitHub lists release files
 # alphabetically, so the names put the Apple-silicon Mac and Windows builds first; the release
 # notes (.github/release-notes.md) open with a table of which file to pick.
+#
+# Windows code signing (SignPath) is off until the repo variable SIGNPATH_POLICY is set to
+# release-signing (Settings > Secrets and variables > Actions > Variables). Then the Windows
+# installer and portable app are signed before they are attached. sign-test.yml runs the same
+# signing steps with the test certificate, without a release.
 name: Build desktop apps
 
 on:
@@ -16,6 +21,8 @@ on:
 
 permissions:
   contents: write
+  # SignPath reads the unsigned files from this run's workflow artifacts.
+  actions: read
 
 jobs:
   # One draft release first, so the three build jobs below all upload to the same one
@@ -23,6 +30,18 @@ jobs:
   draft:
     runs-on: ubuntu-latest
     steps:
+      # SIGNPATH_POLICY accepts only release-signing. Any other value stops the release here,
+      # before anything is built: a file signed with the self-signed test certificate makes
+      # Windows warn about an unknown publisher.
+      - name: Check the Windows signing switch
+        env:
+          SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY }}
+        run: |
+          if [ -n "$SIGNPATH_POLICY" ] && [ "$SIGNPATH_POLICY" != release-signing ]; then
+            echo "::error::Repo variable SIGNPATH_POLICY is '$SIGNPATH_POLICY'. Set it to release-signing to sign the Windows files, or delete it to release them unsigned."
+            exit 1
+          fi
+          echo "Windows signing: ${SIGNPATH_POLICY:-off}"
       - uses: actions/checkout@v4
       - name: Create the draft release (if it doesn't exist yet)
         env:
@@ -55,6 +74,26 @@ jobs:
           # No paid Apple certificate: the Mac app is ad-hoc signed ("identity": "-" in package.json).
           # Apple silicon refuses an app with no signature at all and calls it "damaged".
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      # Signs the Windows installer and portable app, and rebuilds latest.yml and the installer's
+      # .blockmap for the signed bytes (.github/actions/sign-windows).
+      - name: Sign the Windows downloads
+        if: runner.os == 'Windows' && vars.SIGNPATH_POLICY == 'release-signing'
+        uses: ./.github/actions/sign-windows
+        with:
+          policy: release-signing
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # Status Valid means Windows trusts the certificate chain, as on a user's PC.
+      - name: Check Windows trusts the signatures
+        if: runner.os == 'Windows' && vars.SIGNPATH_POLICY == 'release-signing'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem dist -Filter *.exe)
+          if ($files.Count -ne 2) { throw "Expected 2 exe files in dist, found $($files.Count)" }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name): signature status $($sig.Status). Windows would not trust it." }
+            "$($f.Name): $($sig.Status), signed by $($sig.SignerCertificate.Subject)"
+          }
       - name: Check the Mac apps are signed
         if: runner.os == 'macOS'
         shell: bash
@@ -86,6 +125,7 @@ jobs:
 
   # After all three builds: a SHA-256 for every download, as SHA256SUMS.txt and at the end of the
   # release notes (with a VirusTotal link for each), so anyone can check a file is the one built here.
+  # It hashes the files attached to the release, so signed Windows files are hashed after signing.
   checksums:
     needs: build
     runs-on: ubuntu-latest

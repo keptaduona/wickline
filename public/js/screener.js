@@ -4,7 +4,7 @@
 // opens it on the active chart.
 
 import { apiUrl, dataMode } from './env.js';
-import { $, esc, store, formatVolume, fixed } from './util.js';
+import { $, esc, store, formatVolume, fixed, copyText } from './util.js';
 import { t, locale } from './i18n.js';
 import { appZone, instantText } from './time-display.js';
 import { groupName as sectorName, MARKETS as HEATMAP_MARKETS, tileCode } from './heatmap.js';
@@ -241,18 +241,7 @@ export class Screener {
   async copySymbols(btn) {
     const list = this.all.map((r) => r.s);
     if (!list.length) return;
-    const text = list.join('\n');
-    try { await navigator.clipboard.writeText(text); } catch {
-      // Clipboard access refused (a browser without focus or permission): the older way.
-      const ta = Object.assign(document.createElement('textarea'), { value: text });
-      ta.style.cssText = 'position:fixed;opacity:0';
-      document.body.append(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      btn.focus();
-      if (!ok) return;
-    }
+    if (!(await copyText(list.join('\n'), btn))) return;
     btn.textContent = t('sc.copied', { n: list.length.toLocaleString(locale) });
     clearTimeout(this.copyTimer);
     this.copyTimer = setTimeout(() => { if (btn.isConnected) btn.textContent = t('sc.copy'); }, 1500);
@@ -341,7 +330,7 @@ export class Screener {
         <select class="select" data-f="cap" aria-label="${esc(t('sc.capLabel'))}">${option(CAPS, st.cap)}</select>
         <select class="select" data-f="vol" aria-label="${esc(t('sc.volLabel'))}">${option(VOLS, st.vol)}</select>
         <select class="select" data-f="sector" aria-label="${esc(t('sc.sectorLabel'))}"><option value="">${t('sc.allSectors')}</option>${sectors.map((s) => `<option value="${esc(s)}"${s === st.sector ? ' selected' : ''}>${esc(sectorName(s))}</option>`).join('')}</select>
-        <label class="sc-price">${t('sc.priceMin')} <input type="number" min="0" step="1" data-f="priceMin" value="${st.priceMin || ''}" placeholder="0"></label>
+        <label class="sc-price">${t('sc.priceMin')} <input type="number" min="0" step="1" data-f="priceMin" value="${Number(st.priceMin) || ''}" placeholder="0"></label>
         <span class="muted sc-count">${count}</span>
         ${all.length ? `<button class="sc-stat link" data-copy title="${esc(t('sc.copyTitle', { n: all.length.toLocaleString(locale) }))}">${t('sc.copy')}</button>` : ''}
         <span class="spacer"></span>
