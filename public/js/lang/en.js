@@ -602,6 +602,7 @@ export default {
   'draw.tool.long': 'Long position',
   'draw.tool.short': 'Short position',
   'draw.tool.avwap': 'Anchored VWAP',
+  'draw.tool.curve': 'Curve',
   'avwap.bands': 'Deviation bands',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

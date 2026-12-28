@@ -1,7 +1,7 @@
 // Drawing tools: Shift snaps lines to horizontal (0°) while placing or dragging, and the magnet
 // snaps drawing points to a bar's open, high, low or close. Run: node test/drawings.test.mjs
 import assert from 'node:assert/strict';
-import { DrawingLayer, MAGNET_MODES, SYMBOL_SIZE, TOOLS, anchoredVwap, anchoredVwapDeviation, isSymbol } from '../public/js/drawings.js';
+import { DrawingLayer, MAGNET_MODES, SYMBOL_SIZE, TOOLS, anchoredVwap, anchoredVwapDeviation, curveThrough, isSymbol, CURVE_STEPS } from '../public/js/drawings.js';
 import { avwapOf, AVWAP_DEFAULTS } from '../public/js/avwap-settings.js';
 import { vwapBands } from '../public/js/indicators.js';
 import { keepPoints, smoothStroke, strokeExtent, thinStroke } from '../public/js/pencil.js';
@@ -1109,6 +1109,107 @@ ok('position, VWAP and volume tools do nothing on an indicator pane but say so',
     l.handleClick({ point: { x: 100, y: 60, pane: 'rsi' } });
     assert.deepEqual([l.items.length, l.pending, said], [0, null, [tool]]);
   }
+});
+
+// --- curve -----------------------------------------------------------------------------
+ok('the curve is a three-point tool with its own color', () => {
+  assert.equal(TOOLS.curve.points, 3);
+  assert.ok(TOOLS.curve.color.startsWith('#'));
+  assert.notEqual(TOOLS.curve.color, TOOLS.channel.color, 'it reads differently from the channel');
+});
+
+ok('the curve passes through all three points, whatever order they arrive in', () => {
+  const xy = curveThrough([[0, 0], [10, 20], [20, 0]], 4);
+  assert.equal(xy.length, 5);
+  assert.deepEqual(xy[0], [0, 0]);
+  assert.deepEqual(xy[2], [10, 20], 'the middle point lies on the curve');
+  assert.deepEqual(xy[4], [20, 0]);
+  assert.deepEqual(xy[1], [5, 15]);
+  assert.deepEqual(xy[3], [15, 15]);
+  const shuffled = curveThrough([[20, 0], [0, 0], [10, 20]], 4);
+  assert.deepEqual(shuffled, xy, 'sorting by x makes the order irrelevant');
+});
+
+ok('two points at the same x fall back to a straight line between the outer pair', () => {
+  const xy = curveThrough([[5, 10], [5, 90], [20, 0]], 4);
+  assert.deepEqual(xy, [[5, 10], [20, 0]]);
+});
+
+ok('three clicks place a curve; the first leg previews as a straight line', () => {
+  const l = makeLayer();
+  l.setTool('curve');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  assert.equal(l.pending.step, 1);
+  l.handleMove({ point: { x: 500, y: 700 } });
+  assert.deepEqual(l._curvePoints(l.pending), [[100, 300], [500, 700]], 'p3 still sits on p1: a straight preview');
+  l.handleClick({ point: { x: 300, y: 500 } });
+  assert.equal(l.pending.step, 2);
+  l.handleMove({ point: { x: 500, y: 100 } });
+  assert.equal(l.pending.p3.price, 90, 'the third point previews under the pointer');
+  l.handleClick({ point: { x: 500, y: 100 } });
+  const d = l.items.at(-1);
+  assert.equal(d.type, 'curve');
+  assert.deepEqual(d.p1, { time: 10000, price: 70 });
+  assert.deepEqual(d.p2, { time: 30000, price: 50 });
+  assert.deepEqual(d.p3, { time: 50000, price: 90 });
+  assert.equal(l.pending, null);
+  assert.equal(l.tool, 'cursor', 'back to the cursor after placing');
+  assert.equal(l.selectedId, d.id);
+  l.undo();
+  assert.equal(l.items.length, 0, 'undo removes it');
+});
+
+ok('a curve carries three handles at its points', () => {
+  const l = makeLayer();
+  l.setTool('curve');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  assert.deepEqual(l._handles(l.pending).map(([k]) => k), ['p1', 'p2'], 'no third handle while the first leg is placed');
+  l.handleClick({ point: { x: 300, y: 500 } });
+  l.handleMove({ point: { x: 500, y: 100 } });
+  l.handleClick({ point: { x: 500, y: 100 } });
+  const h = l._handles(l.items.at(-1));
+  assert.deepEqual(h.map(([k]) => k), ['p1', 'p2', 'p3']);
+  assert.deepEqual(h.map(([, x, y]) => [x, y]), [[100, 300], [300, 500], [500, 100]]);
+});
+
+ok('the curve is picked up on its arc and missed away from it', () => {
+  const l = makeLayer();
+  l.setTool('curve');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 500 } });
+  l.handleClick({ point: { x: 500, y: 100 } });
+  const d = l.items.at(-1);
+  assert.equal(l.hitTest(300, 500), d.id, 'on the middle point');
+  assert.equal(l.hitTest(200, 475), d.id, 'on the arc between the points');
+  assert.equal(l.hitTest(200, 200), null, 'far from the arc');
+});
+
+ok('the curve paints as one stroked polyline in its color', () => {
+  const l = makeLayer();
+  l.setTool('curve');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 500 } });
+  l.handleClick({ point: { x: 500, y: 100 } });
+  const d = l.items.at(-1);
+  const { ctx, calls } = recorder();
+  l._drawItem(ctx, d, { width: 800, height: 400 }, false);
+  assert.ok(calls.some((c) => c[0] === 'moveTo'), 'the path starts');
+  assert.equal(calls.filter((c) => c[0] === 'lineTo').length, CURVE_STEPS, 'sampled as a polyline');
+  assert.ok(calls.some((c) => c[0] === 'stroke'), 'and stroked once');
+  assert.ok(calls.some((c) => c[0] === 'set' && c[1] === 'strokeStyle' && c[2] === d.color), 'in the drawing color');
+});
+
+ok('two points at the same time still draw: the arc collapses to a line', () => {
+  const l = makeLayer();
+  l.setTool('curve');
+  l.handleClick({ point: { x: 100, y: 300 } });
+  l.handleClick({ point: { x: 300, y: 500 } });
+  l.handleClick({ point: { x: 100, y: 100 } });
+  const d = l.items.at(-1);
+  assert.deepEqual(l._curvePoints(d), [[100, 300], [300, 500]]);
+  const { ctx, calls } = recorder();
+  l._drawItem(ctx, d, { width: 800, height: 400 }, false);
+  assert.equal(calls.filter((c) => c[0] === 'lineTo').length, 1);
 });
 
 console.log(`drawings: ${n} checks passed`);

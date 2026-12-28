@@ -600,6 +600,7 @@ export default {
   'draw.tool.long': '롱 포지션',
   'draw.tool.short': '숏 포지션',
   'draw.tool.avwap': '앵커 VWAP',
+  'draw.tool.curve': '곡선',
   'avwap.bands': '편차 밴드',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

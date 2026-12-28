@@ -600,6 +600,7 @@ export default {
   'draw.tool.long': '多头仓位',
   'draw.tool.short': '空头仓位',
   'draw.tool.avwap': '锚定 VWAP',
+  'draw.tool.curve': '曲线',
   'avwap.bands': '偏差带',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

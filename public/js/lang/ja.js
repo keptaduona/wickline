@@ -600,6 +600,7 @@ export default {
   'draw.tool.long': 'ロングポジション',
   'draw.tool.short': 'ショートポジション',
   'draw.tool.avwap': 'アンカーVWAP',
+  'draw.tool.curve': '曲線',
   'avwap.bands': '偏差バンド',
   'avwap.sigma1': '1σ',
   'avwap.sigma2': '2σ',

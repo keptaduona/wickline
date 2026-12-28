@@ -35,6 +35,7 @@ export const TOOLS = {
   long: { label: t('draw.tool.long'), points: 2, color: '#34B886' },
   short: { label: t('draw.tool.short'), points: 2, color: '#EC5246' },
   avwap: { label: t('draw.tool.avwap'), points: 1, color: '#E040FB' },
+  curve: { label: t('draw.tool.curve'), points: 3, color: '#00BCD4' },
   vprofile: { label: t('draw.tool.vprofile'), points: 2, color: '#4FA3F7' },
   arrowUp: { label: t('draw.tool.arrowUp'), points: 1, color: '#34B886', symbol: true },
   arrowDown: { label: t('draw.tool.arrowDown'), points: 1, color: '#EC5246', symbol: true },
@@ -122,6 +123,23 @@ function extend(x1, y1, x2, y2, both) {
   const ex = [x2 + (x2 - x1) * k, y2 + (y2 - y1) * k];
   const sx = both ? [x1 - (x2 - x1) * k, y1 - (y2 - y1) * k] : [x1, y1];
   return [sx[0], sx[1], ex[0], ex[1]];
+}
+
+export const CURVE_STEPS = 40;
+
+export function curveThrough(pts, steps = CURVE_STEPS) {
+  const s = [...pts].sort((a, b) => a[0] - b[0]);
+  const [x0, y0] = s[0], [x1, y1] = s[1], [x2, y2] = s[2];
+  if (x0 === x1 || x1 === x2) return [s[0], s[2]];
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const x = x0 + ((x2 - x0) * i) / steps;
+    const y = (y0 * (x - x1) * (x - x2)) / ((x0 - x1) * (x0 - x2))
+      + (y1 * (x - x0) * (x - x2)) / ((x1 - x0) * (x1 - x2))
+      + (y2 * (x - x0) * (x - x1)) / ((x2 - x0) * (x2 - x1));
+    out.push([x, y]);
+  }
+  return out;
 }
 
 /**
@@ -706,6 +724,12 @@ export class DrawingLayer {
     return p1.price + ((p2.price - p1.price) * (l - l1)) / (l2 - l1);
   }
 
+  _curvePoints(d) {
+    const pts = [d.p1, d.p2, d.p3].map((p) => [this._x(p.time), this._y(p.price)]);
+    if (pts.some(([x, y]) => x == null || y == null)) return null;
+    return curveThrough(pts);
+  }
+
   beginMeasurement(x, y) {
     if (this.tool !== 'cursor' || this.pending || this.drag || !this.bars.length || this.hitTest(x, y)) return false;
     // Selected handles keep the existing Shift-to-horizontal editing gesture.
@@ -921,6 +945,10 @@ export class DrawingLayer {
           ['p3', (x1 + this._x(d.p2.time)) / 2, this._y((d.p1.price + d.p2.price) / 2 + off)]);
         break;
       }
+      case 'curve':
+        pts.push(['p1', x1, y1], ['p2', this._x(d.p2.time), this._y(d.p2.price)]);
+        if (d.p3 && d.step !== 1) pts.push(['p3', this._x(d.p3.time), this._y(d.p3.price)]);
+        break;
       case 'pencil': break; // moved as a whole
       case 'fibchannel': { // like the channel's: on the middle of the line through the third point
         const g = d.step === 1 ? null : this._fibChannelBase(d);
@@ -1112,6 +1140,13 @@ export class DrawingLayer {
         const t = maxX === minX ? 0 : (x - x1) / (x2 - x1);
         const yl1 = y1 + (y2 - y1) * t, yl2 = ya + (yb - ya) * t;
         return y >= Math.min(yl1, yl2) - HIT_PX && y <= Math.max(yl1, yl2) + HIT_PX ? 0 : null;
+      }
+      case 'curve': {
+        const xy = this._curvePoints(d);
+        if (!xy) return null;
+        let m = Infinity;
+        for (let i = 1; i < xy.length; i++) m = Math.min(m, distToSegment(x, y, xy[i - 1][0], xy[i - 1][1], xy[i][0], xy[i][1]));
+        return m;
       }
       case 'fib': case 'fibext': {
         const g = this._fibGeometry(d, this.chart.timeScale().width());
@@ -1590,6 +1625,15 @@ export class DrawingLayer {
         ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
         line(x1, (y1 + ya) / 2, x2, (y2 + yb) / 2);
         ctx.setLineDash([]);
+        break;
+      }
+      case 'curve': {
+        const xy = this._curvePoints(d);
+        if (!xy) break;
+        ctx.beginPath();
+        ctx.moveTo(xy[0][0], xy[0][1]);
+        for (const [cx, cy] of xy.slice(1)) ctx.lineTo(cx, cy);
+        ctx.stroke();
         break;
       }
       case 'fibchannel': this._drawFibChannel(ctx, d, size); break;
