@@ -95,8 +95,9 @@ export class AlertManager {
 }
 
 let audioCtx = null;
-/** A short two-tone chime (no audio files needed). */
+/** A short two-tone chime (no audio files needed). Silent when the sound setting is off. */
 export function chime() {
+  if (store.get('chime', true) === false) return;
   try {
     audioCtx ||= new AudioContext();
     const t = audioCtx.currentTime;

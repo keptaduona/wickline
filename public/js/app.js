@@ -667,6 +667,7 @@ function openSettings() {
     o.textContent = suffix ? `(${suffix}) ${o.dataset.label}` : o.dataset.label;
   }
   $('#set-future-bars').value = settings.futureBars;
+  $('#set-chime').checked = store.get('chime', true) !== false;
   $('#set-td-key').value = settings.tdKey;
   $('#set-td-rate').value = settings.tdRate;
   $('#set-api').value = settings.apiBase;
@@ -781,6 +782,7 @@ $('#set-test').addEventListener('click', async () => {
     status.className = 'form-note set-status bad';
   }
 });
+$('#set-chime').addEventListener('change', (e) => store.set('chime', e.target.checked));
 $('#settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!(await saveProxySettings())) return;

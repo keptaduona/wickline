@@ -169,6 +169,7 @@ export default {
   'app.set.tzUtc': 'UTC',
   'app.set.futureBars': '将来のバー',
   'app.set.futureBarsNote': '最後のローソク足の右側の空のバー。時間軸に日付が表示され、そこに描画できます。0 でオフ。',
+  'app.set.chime': 'アラート発火やスクリプトの通知時に音を鳴らす',
   'app.set.updates': 'Wicklineの新しいバージョンが出たら知らせる（GitHub Releasesを時々確認します。あなたに関する情報は送信されません）',
   'app.set.version': 'バージョン {version}',
   'app.set.modeDesktop': '<b>デスクトップアプリ：APIキーなしですべて使えます。</b>株式、ETF、FX、先物、指数はお使いのネット接続から直接Yahooで取得します。暗号資産は取引所から直接取得します。',
