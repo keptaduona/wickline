@@ -24,6 +24,7 @@ import { FavoriteToolsState, FavoriteToolsBar } from './favorite-tools.js';
 import { MiddleMouseEraser } from './middle-mouse-eraser.js';
 import { SymbolSearch, searchAll } from './search.js';
 import { QuoteList } from './quote-list.js';
+import { WatchlistColumns } from './watchlist-columns.js';
 import {
   cleanList, isSection, sectionName, symbolsOf, addSection, renameSection, removeSection, moveEntry,
   loadWatchlists, addList, renameList, removeList, updateList, clickSort,
@@ -1570,6 +1571,15 @@ const watchlistList = new QuoteList($('#wl-rows'), {
   useCredits: true,
 });
 
+// #92: column widths and their order, one layout for the watchlist panel ("watchlistColumns").
+const watchlistColumns = new WatchlistColumns({
+  header: $('.wl-cols-abs'),
+  panel: $('.side-panel[data-panel="watchlist"]'),
+  list: watchlistList,
+  initial: store.get('watchlistColumns', null),
+  save: (layout) => store.set('watchlistColumns', layout),
+});
+
 function setWatchlist(list) {
   watchSymbols = cleanList(list) || [];
   watchLists = updateList(watchLists, activeListId, { list: watchSymbols });
@@ -1758,10 +1768,10 @@ $('#wl-list-del').addEventListener('click', async () => {
   showList(next.active);
 });
 
-// The change (#91) and % change headers: high to low, low to high, then the list's own order.
-// One column is sorted at a time. The view only: the saved order stays.
+// The Symbol, Last, change (#91) and % change headers: descending, ascending, then the list's own
+// order (Symbol starts A to Z). One column is sorted at a time. The view only: the saved order stays.
 let watchSort = { by: 'pct', mode: null };
-const sortHeads = { abs: $('#wl-sort-abs'), pct: $('#wl-sort') };
+const sortHeads = { sym: $('#wl-sort-sym'), last: $('#wl-sort-last'), abs: $('#wl-sort-abs'), pct: $('#wl-sort') };
 for (const [by, head] of Object.entries(sortHeads)) {
   head.addEventListener('click', () => {
     watchSort = clickSort(watchSort, by);

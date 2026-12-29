@@ -263,7 +263,12 @@
           </button>
         </div>
       </div>
-      <div class="wl-cols wl-cols-abs"><span data-i18n="common.symbol">Symbol</span><span data-i18n="common.last">Last</span><button id="wl-sort-abs" class="wl-col-sort" title="Sort by change: high to low, low to high, your own order" data-i18n-title="wl.abs.tip"><span data-i18n="wl.abs">Chg</span><i class="wl-sort-arrow" aria-hidden="true"></i></button><button id="wl-sort" class="wl-col-sort" title="Sort by % change: high to low, low to high, your own order" data-i18n-title="wl.sort.tip"><span data-i18n="common.changePct">Chg%</span><i class="wl-sort-arrow" aria-hidden="true"></i></button></div>
+      <div class="wl-cols wl-cols-abs">
+        <div class="wl-col" data-col="sym"><button id="wl-sort-sym" class="wl-col-sort" title="Sort by symbol: A to Z, Z to A, your own order" data-i18n-title="wl.sym.tip"><span data-i18n="common.symbol">Symbol</span><i class="wl-sort-arrow" aria-hidden="true"></i></button></div>
+        <div class="wl-col" data-col="last"><button id="wl-sort-last" class="wl-col-sort" title="Sort by last price: high to low, low to high, your own order" data-i18n-title="wl.last.tip"><span data-i18n="common.last">Last</span><i class="wl-sort-arrow" aria-hidden="true"></i></button></div>
+        <div class="wl-col" data-col="abs"><button id="wl-sort-abs" class="wl-col-sort" title="Sort by change: high to low, low to high, your own order" data-i18n-title="wl.abs.tip"><span data-i18n="wl.abs">Chg</span><i class="wl-sort-arrow" aria-hidden="true"></i></button></div>
+        <div class="wl-col" data-col="pct"><button id="wl-sort" class="wl-col-sort" title="Sort by % change: high to low, low to high, your own order" data-i18n-title="wl.sort.tip"><span data-i18n="common.changePct">Chg%</span><i class="wl-sort-arrow" aria-hidden="true"></i></button></div>
+      </div>
       <div id="wl-rows" class="wl-rows" tabindex="-1"></div>
     </section>
     <section class="side-panel" data-panel="markets" hidden>

@@ -1,4 +1,4 @@
-// Watchlist checks in real Electron windows (#58 #56 #55 #91): arrow keys in the watchlist and Markets,
+// Watchlist checks in real Electron windows (#58 #56 #55 #91 #92): arrow keys in the watchlist and Markets,
 // pasting a list of symbols, several named lists with the old list migrated, the % change sort, and
 // the Change column with its own sort. A second process checks that the lists and the shown list
 // survive a restart. Run: npm run test:e2e:watchlists. Symbol search and Yahoo quotes are answered
@@ -98,6 +98,28 @@ if (!process.versions.electron) {
     const options = () => run(`[...document.querySelectorAll('#wl-list option')].map((o) => o.textContent)`);
     const toastText = () => run(`document.querySelector('#toast').hidden ? '' : document.querySelector('#toast').textContent`);
     const mouse = (type, x, y) => win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
+    const drag = async (x0, y0, x1, y1) => {
+      win.webContents.focus();
+      const send = (type, x, y, extra = {}) => win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...extra });
+      send('mouseMove', x0, y0); await wait(40);
+      send('mouseDown', x0, y0); await wait(40);
+      for (let k = 1; k <= 5; k++) {
+        send('mouseMove', x0 + ((x1 - x0) * k) / 5, y0 + ((y1 - y0) * k) / 5, { modifiers: ['leftButtonDown'] });
+        await wait(20);
+      }
+      send('mouseUp', x1, y1); await wait(140);
+    };
+    // A drag whose pointer follows the given points, e.g. leaving the header band entirely.
+    const dragVia = async (x0, y0, points) => {
+      win.webContents.focus();
+      const send = (type, x, y, extra = {}) => win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...extra });
+      send('mouseMove', x0, y0); await wait(40);
+      send('mouseDown', x0, y0); await wait(40);
+      for (const [x, y] of points) { send('mouseMove', x, y, { modifiers: ['leftButtonDown'] }); await wait(35); }
+      const [x, y] = points.at(-1);
+      send('mouseUp', x, y); await wait(140);
+    };
+    const boxOf = (selector) => run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const click = async (selector) => {
       const p = await run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + Math.min(r.width / 2, 30), y: r.y + r.height / 2 }; })()`);
       win.webContents.focus();
@@ -129,6 +151,20 @@ if (!process.versions.electron) {
         check('a restart keeps every list and the shown one', JSON.stringify(await options()) === '["Main","Tech"]'
           && await run(`document.querySelector('#wl-list').value`) === 'wl2'
           && JSON.stringify(await rowSyms()) === '["YAHOO:NVDA","YAHOO:AMD"]');
+        // #92: the custom column widths and order survive the restart too.
+        const cols = await saved('watchlistColumns');
+        const weHave = await run(`(() => {
+          const heads = [...document.querySelectorAll('.side-panel[data-panel="watchlist"] .wl-cols-abs .wl-col')].map((c) => c.dataset.col).join();
+          const r = document.querySelector('#wl-rows .wl-row');
+          const cells = [...r.children].filter((c) => c.matches('.wl-sym,.wl-price,.wl-abs,.wl-chg')).map((c) => ({ 'wl-sym': 'sym', 'wl-price': 'last', 'wl-abs': 'abs', 'wl-chg': 'pct' }[c.classList[0]])).join();
+          return { heads, cells, head: document.querySelector('.side-panel[data-panel="watchlist"] .wl-col[data-col="abs"]').getBoundingClientRect().width,
+            row: r.querySelector('.wl-abs').getBoundingClientRect().width };
+        })()`);
+        check('a restart keeps the custom watchlist column widths and order (#92)',
+          JSON.stringify(cols?.order) === JSON.stringify(['pct', 'sym', 'last', 'abs']) && cols?.widths.abs === 70
+          && weHave.heads === 'pct,sym,last,abs' && weHave.cells === 'pct,sym,last,abs'
+          && Math.abs(weHave.head - 70) <= 1 && Math.abs(weHave.row - 70) <= 1,
+          JSON.stringify({ cols, weHave }));
         await click('#wl-rows .wl-row .wl-sym');
         const before = await symbol();
         await click('#wl-list-del');
@@ -261,8 +297,138 @@ if (!process.versions.electron) {
           'AAPL,MSFT,NVDA/|/false', // own order
         ]), JSON.stringify(steps));
         check('sorting by change never rewrites the saved order', JSON.stringify(await saved('watchlists')) === order);
+
+        // #92: column widths and order in the watchlist.
+        const colOrder = () => run(`[...document.querySelectorAll('.side-panel[data-panel="watchlist"] .wl-cols-abs .wl-col')].map((c) => c.dataset.col).join()`);
+        const cellOrder = () => run(`(() => { const r = document.querySelector('#wl-rows .wl-row'); return [...r.children].filter((c) => c.matches('.wl-sym,.wl-price,.wl-abs,.wl-chg')).map((c) => ({ 'wl-sym': 'sym', 'wl-price': 'last', 'wl-abs': 'abs', 'wl-chg': 'pct' }[c.classList[0]])).join(); })()`);
+        const cellWidth = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width`);
+        check('the columns start in the default order and widths, with nothing saved yet',
+          await colOrder() === 'sym,last,abs,pct' && await cellOrder() === 'sym,last,abs,pct'
+          && await run(`getComputedStyle(document.querySelector('.side-panel[data-panel="watchlist"]')).getPropertyValue('--wl-cols').trim()`)
+            === '63px 70px 62px 48px minmax(18px, 1fr)' && await saved('watchlistColumns') === null);
+        const handleCheck = await run(`(() => {
+          const cols = ['.wl-sym', '.wl-price', '.wl-abs', '.wl-chg'];
+          const ids = ['sym', 'last', 'abs', 'pct'];
+          const handles = [...document.querySelectorAll('.wl-col-resize')];
+          return { count: handles.length, ok: ids.map((id, i) => {
+            const h = document.querySelector('.wl-col-resize[data-col="' + id + '"]');
+            const col = document.querySelector('.wl-col[data-col="' + id + '"]');
+            const row = document.querySelector('#wl-rows .wl-row');
+            return !!h && h.parentElement === col
+              && Math.abs(h.getBoundingClientRect().left + 4 - col.getBoundingClientRect().right) <= 1
+              && Math.abs(col.getBoundingClientRect().left - row.querySelector(cols[i]).getBoundingClientRect().left) <= 1;
+          }) };
+        })()`);
+        check('each of the four data columns has its own resize handle at its right edge (no column shift)', handleCheck.count === 4 && handleCheck.ok.every(Boolean), JSON.stringify(handleCheck));
+        const sep = await run(`(() => { const h = document.querySelector('.wl-col-resize[data-col="abs"]'); const after = getComputedStyle(h, '::after'); return { bg: after.backgroundColor, color: getComputedStyle(document.querySelector('.wl-cols-abs')).color, width: parseFloat(after.width), height: parseFloat(after.height) }; })()`);
+        check('column separators are always visible in the header label grey',
+          sep.bg === sep.color && sep.bg !== 'rgba(0, 0, 0, 0)' && sep.width >= 1 && sep.height >= 8, JSON.stringify(sep));
+        const absHandle = await boxOf('.wl-col-resize[data-col="abs"]');
+        const absBefore = await cellWidth('#wl-rows .wl-row .wl-abs');
+        const absBeforeBox = await boxOf('.side-panel[data-panel="watchlist"] .wl-col[data-col="abs"]');
+        await drag(absHandle.x, absHandle.y, absHandle.x + 8, absHandle.y);
+        const resized = await saved('watchlistColumns');
+        const absHead = await cellWidth('.side-panel[data-panel="watchlist"] .wl-col[data-col="abs"]');
+        const absRow = await cellWidth('#wl-rows .wl-row .wl-abs');
+        const absAfterBox = await boxOf('.side-panel[data-panel="watchlist"] .wl-col[data-col="abs"]');
+        check('dragging a header edge right widens that column in the header and its rows, and saves it',
+          Math.abs(absBefore - 62) <= 1 && Math.abs(absHead - 70) <= 1 && Math.abs(absRow - 70) <= 1
+          && resized?.widths.abs === 70 && Math.abs(absAfterBox.left - absBeforeBox.left) <= 1,
+          JSON.stringify({ absBefore, absHead, absRow, resized, absBeforeBox, absAfterBox }));
+        await run(`document.querySelector('.wl-col-resize[data-col="last"]').focus()`);
+        await key('Left');
+        const keyed = await saved('watchlistColumns');
+        check('arrow keys resize the focused column edge by 4px', keyed?.widths.last === 66, JSON.stringify(keyed));
+        await key('Home');
+        const reset = await saved('watchlistColumns');
+        check('Home resets the focused column to its default width', reset?.widths.last === 70, JSON.stringify(reset));
+        await run(`document.querySelector('.wl-col-resize[data-col="pct"]').focus()`);
+        await key('Left');
+        const pctNarrow = await saved('watchlistColumns');
+        await run(`document.querySelector('.wl-col-resize[data-col="pct"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+        const dblReset = await saved('watchlistColumns');
+        check('double-clicking a resize handle resets that column to its default width', pctNarrow?.widths.pct === 44 && dblReset?.widths.pct === 48,
+          JSON.stringify({ pctNarrow, dblReset }));
+        await run(`document.querySelector('.wl-col-resize[data-col="abs"]').focus()`);
+        await key('Home'); // room to widen % change for the resize-cancel check
+        const pctHandle = await boxOf('.wl-col-resize[data-col="pct"]');
+        win.webContents.focus();
+        const sendP = (type, x, y, extra = {}) => win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...extra });
+        sendP('mouseMove', pctHandle.x, pctHandle.y); await wait(40);
+        sendP('mouseDown', pctHandle.x, pctHandle.y); await wait(40);
+        for (let k = 1; k <= 5; k++) {
+          sendP('mouseMove', pctHandle.x + (6 * k) / 5, pctHandle.y, { modifiers: ['leftButtonDown'] });
+          await wait(20);
+        }
+        await wait(40);
+        const duringResize = await run(`({ resizing: document.body.classList.contains('wl-col-resizing'), dragging: document.querySelector('.wl-col-resize[data-col="pct"]').classList.contains('dragging'), width: document.querySelector('#wl-rows .wl-row .wl-chg').getBoundingClientRect().width })`);
+        await key('Escape');
+        sendP('mouseUp', pctHandle.x + 6, pctHandle.y); await wait(120);
+        const afterEscape = { saved: await saved('watchlistColumns'), body: await run(`document.body.classList.contains('wl-col-resizing')`), width: await cellWidth('#wl-rows .wl-row .wl-chg') };
+        check('Escape cancels a column resize and restores the saved width',
+          duringResize.resizing && duringResize.dragging && Math.abs(duringResize.width - 54) <= 1
+          && afterEscape.saved?.widths.pct === 48 && !afterEscape.body && Math.abs(afterEscape.width - 48) <= 1,
+          JSON.stringify({ duringResize, afterEscape }));
+        await run(`document.querySelector('.wl-col-resize[data-col="abs"]').focus()`);
+        await key('Home'); // free the room the drag took, before widening Symbol
+        await run(`document.querySelector('.wl-col-resize[data-col="sym"]').focus()`);
+        await key('Right');
+        const symWider = await saved('watchlistColumns');
+        check('the Symbol column can be widened from its own edge too', symWider?.widths.sym === 67, JSON.stringify(symWider));
+        await key('Home'); // back to its default
+        await run(`document.querySelector('.wl-col-resize[data-col="abs"]').focus()`);
+        await key('Right', 2); // a custom width again, for the reorder and restart checks
+        const rowsBefore = JSON.stringify(await rowSyms());
+        const pctHead = await boxOf('#wl-sort');
+        const symBox = await boxOf('.side-panel[data-panel="watchlist"] .wl-col[data-col="sym"]');
+        const headBox = await boxOf('.side-panel[data-panel="watchlist"] .wl-cols-abs');
+        const belowHead = headBox.top + headBox.height + 16;
+        // Leave the 26px header band at once: reordering must follow the pointer anywhere.
+        await dragVia(pctHead.x, pctHead.y, [[pctHead.x, belowHead], [(pctHead.x + symBox.left + 8) / 2, belowHead], [symBox.left + 8, belowHead]]);
+        const moved = await saved('watchlistColumns');
+        const aapl = await run(`(() => { const r = document.querySelector('#wl-rows .wl-row[data-sym="YAHOO:AAPL"]'); return { pct: r.querySelector('.wl-chg').textContent, abs: r.querySelector('.wl-abs').textContent, last: r.querySelector('.wl-price').textContent, tail: r.lastElementChild.className }; })()`);
+        check('dragging a header moves the column in the header and its rows, and saves the order',
+          await colOrder() === 'pct,sym,last,abs' && await cellOrder() === 'pct,sym,last,abs'
+          && JSON.stringify(moved?.order) === JSON.stringify(['pct', 'sym', 'last', 'abs']) && moved?.widths.abs === 70,
+          JSON.stringify({ col: await colOrder(), cells: await cellOrder(), moved, aapl }));
+        check('a moved column still shows its own values, keeps the remove button last, and does not trigger its sort',
+          aapl.pct.endsWith('%') && aapl.abs === '+5.00' && aapl.tail === 'wl-del'
+          && !await run(`document.querySelector('#wl-rows').classList.contains('wl-sorted')`) && JSON.stringify(await rowSyms()) === rowsBefore,
+          JSON.stringify(aapl));
+        await click('#wl-sort');
+        check('the sort header still sorts after being moved', await run(`document.querySelector('#wl-rows').classList.contains('wl-sorted')`) && await run(`document.querySelector('#wl-sort').dataset.sort`) === 'desc');
+        await click('#wl-sort'); await click('#wl-sort'); // back to the list's own order
+        check('sorting again returns to the own order', !await run(`document.querySelector('#wl-rows').classList.contains('wl-sorted')`));
         await pickList('wl2');
         check('the shown list is saved', await saved('watchlistActive') === 'wl2' && JSON.stringify(await saved('watchlist')) === '["YAHOO:NVDA","YAHOO:AMD"]');
+        // Sorting by symbol and by last price, on a list whose saved order isn't alphabetical.
+        await until(`document.querySelector('#wl-rows .wl-row[data-sym="YAHOO:AMD"] .wl-price')?.textContent !== '—'`, 8000);
+        const savedLists = JSON.stringify(await saved('watchlists'));
+        const arrow = (id) => run(`(() => { const h = document.querySelector(${JSON.stringify(id)}); return (h.dataset.sort ?? '') + h.querySelector('.wl-sort-arrow').textContent + ':' + document.querySelector('#wl-rows').classList.contains('wl-sorted'); })()`);
+        const tickers = async () => (await rowSyms()).map((s) => s.split(':')[1]).join();
+        await click('#wl-sort-sym');
+        const symAsc = { rows: await tickers(), head: await arrow('#wl-sort-sym') };
+        await click('#wl-sort-sym');
+        const symDesc = { rows: await tickers(), head: await arrow('#wl-sort-sym') };
+        await click('#wl-sort-sym');
+        const symOff = { rows: await tickers(), head: await arrow('#wl-sort-sym') };
+        check('the Symbol header sorts A to Z, Z to A, then the own order',
+          symAsc.rows === 'AMD,NVDA' && symAsc.head === 'asc▲:true'
+          && symDesc.rows === 'NVDA,AMD' && symDesc.head === 'desc▼:true'
+          && symOff.rows === 'NVDA,AMD' && symOff.head === ':false',
+          JSON.stringify({ symAsc, symDesc, symOff }));
+        await click('#wl-sort-last');
+        const lastDesc = { rows: await tickers(), head: await arrow('#wl-sort-last') };
+        await click('#wl-sort-last');
+        const lastAsc = { rows: await tickers(), head: await arrow('#wl-sort-last') };
+        await click('#wl-sort-last');
+        const lastOff = { rows: await tickers(), head: await arrow('#wl-sort-last') };
+        check('the Last header sorts by price high to low, low to high, then the own order',
+          lastDesc.rows === 'AMD,NVDA' && lastDesc.head === 'desc▼:true'
+          && lastAsc.rows === 'NVDA,AMD' && lastAsc.head === 'asc▲:true'
+          && lastOff.rows === 'NVDA,AMD' && lastOff.head === ':false',
+          JSON.stringify({ lastDesc, lastAsc, lastOff }));
+        check('sorting by symbol or last price never rewrites the saved order', JSON.stringify(await saved('watchlists')) === savedLists);
       }
       check('no native popups', await run(`window.__native`) === 0);
     } catch (e) {

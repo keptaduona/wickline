@@ -1,8 +1,8 @@
 // The watchlist's order and sections. It is saved as one array of strings: symbols ("YAHOO:AAPL")
 // and section headings ("§Crypto"); a section holds the symbols below it, up to the next heading.
 // Lists saved before sections existed are plain arrays of symbols, so they load unchanged.
-// Several such lists can be kept under names (one shown at a time), and shown sorted by % change
-// or by change.
+// Several such lists can be kept under names (one shown at a time), and shown sorted by symbol,
+// last price, change or % change.
 // Pure functions, unit-tested in test/watchlist.test.mjs; quote-list.js draws the list.
 
 const MARK = '§';
@@ -116,41 +116,62 @@ export function changeText(v, decimals, format = (x, d) => x.toFixed(d)) {
   return r > 0 ? { text: `+${format(r, d)}`, dir: 'up' } : { text: format(r, d), dir: 'down' };
 }
 
-// --- sorting by % change or by change (a view only: the saved order never changes) ---
+// --- sorting by symbol, last price, change or % change (a view only: the saved order never changes) ---
 
-/** The header's three clicks: high to low, low to high, then the user's own order (null). */
+/** The header's three clicks: descending, ascending, then the user's own order (null). */
 export const nextSort = (mode) => (mode === 'desc' ? 'asc' : mode === 'asc' ? null : 'desc');
 
 /**
- * A click on column `col` ('pct': % change, 'abs': change). The sorted column steps through
- * nextSort; any other column starts high to low, so one column is sorted at a time.
- * sort and the result: { by, mode } (mode null: the user's own order).
+ * A click on column `col` ('sym': symbol, 'last': last price, 'abs': change, 'pct': % change). The
+ * sorted column steps through its three states; any other column starts at the first, so one
+ * column is sorted at a time. Numbers start high to low, symbols A to Z. sort and the result:
+ * { by, mode } (mode null: the user's own order).
  */
-export const clickSort = (sort, col) => (sort?.mode && sort.by === col
-  ? { by: col, mode: nextSort(sort.mode) }
-  : { by: col, mode: 'desc' });
+export const clickSort = (sort, col = 'pct') => {
+  if (sort?.mode && sort.by === col) {
+    const mode = col === 'sym'
+      ? (sort.mode === 'asc' ? 'desc' : sort.mode === 'desc' ? null : 'asc')
+      : nextSort(sort.mode);
+    return { by: col, mode };
+  }
+  return { by: col, mode: col === 'sym' ? 'asc' : 'desc' };
+};
 
-/** What a sorted column compares for one quote: its % change ('pct') or its change ('abs'). */
-export const sortValue = (q, by) => (by === 'abs' ? absChange(q) : q?.change);
+/** What a sorted column compares for one quote: its last price ('last'), change ('abs') or % ('pct'). */
+export const sortValue = (q, by) => {
+  if (by === 'abs') return absChange(q);
+  if (by === 'last') return Number.isFinite(q?.price) ? q.price : null;
+  if (by === 'pct') return q?.change;
+  return null;
+};
 
 /**
- * The order to show `list` in, as indices into it. Sorted ('desc' or 'asc') by changeOf(symbol)
- * inside each section, so sections keep their place and their symbols; symbols with no change
- * yet go last, and ties keep the user's order. No mode: the list's own order.
+ * The order to show `list` in, as indices into it. Sorted ('desc' or 'asc') by valueOf(entry)
+ * inside each section, so sections keep their place and their symbols; entries with no value yet
+ * (or blank text) go last, and ties keep the user's order. Strings sort alphabetically (A to Z
+ * ascending). No mode: the list's own order.
  */
-export function sortedOrder(list, changeOf, mode) {
+export function sortedOrder(list, valueOf, mode) {
   const idx = list.map((_, i) => i);
   if (mode !== 'desc' && mode !== 'asc') return idx;
   const sign = mode === 'desc' ? -1 : 1;
-  const value = (i) => { const v = changeOf(list[i]); return Number.isFinite(v) ? v : null; };
-  const byChange = (a, b) => {
+  const value = (i) => {
+    const v = valueOf(list[i]);
+    if (typeof v === 'string') return v || null;
+    return Number.isFinite(v) ? v : null;
+  };
+  const byValue = (a, b) => {
     const va = value(a), vb = value(b);
     if (va == null || vb == null) return (va == null) - (vb == null) || a - b;
+    if (typeof va === 'string' || typeof vb === 'string') {
+      const c = String(va).localeCompare(String(vb), 'en', { sensitivity: 'base', numeric: true });
+      return sign * c || a - b;
+    }
     return sign * (va - vb) || a - b;
   };
   const out = [];
   let block = [];
-  const flush = () => { out.push(...block.sort(byChange)); block = []; };
+  const flush = () => { out.push(...block.sort(byValue)); block = []; };
   for (const i of idx) {
     if (isSection(list[i])) { flush(); out.push(i); } else block.push(i);
   }
@@ -225,3 +246,86 @@ export function removeList(lists, id, active) {
 
 /** Replaces one list's fields (its `list` and/or `collapsed`). */
 export const updateList = (lists, id, patch) => lists.map((l) => (l.id === id ? { ...l, ...patch } : l));
+
+// --- the watchlist's columns: order and widths (issue #92) -----------------------
+
+/** The watchlist's data columns, in their default order. The remove button always stays last. */
+export const WL_DEFAULT_ORDER = ['sym', 'last', 'abs', 'pct'];
+/** Default pixel widths of the data columns: they fill most of the 310px panel, leaving room to widen one. */
+export const WL_DEFAULT_WIDTHS = { sym: 63, last: 70, abs: 62, pct: 48 };
+export const WL_COL_MIN = 44; // narrowest a data column can be
+export const WL_COL_MAX = 240; // widest it can be saved as
+export const WL_ACTION_WIDTH = 18; // the remove column at the right (it also takes any free space)
+
+/** A pixel width within [min, max], rounded; null for anything that isn't a finite number. */
+export function clampColumnWidth(value, min = WL_COL_MIN, max = WL_COL_MAX) {
+  if (!Number.isFinite(value)) return null;
+  const lo = Math.min(min, max), hi = Math.max(min, max);
+  return Math.max(lo, Math.min(hi, Math.round(value)));
+}
+
+/**
+ * A saved column layout made safe: known column ids only, no repeats, every current column
+ * once (missing ones go at the end in default order), widths whole pixels within bounds.
+ */
+export function cleanColumnLayout(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const order = [];
+  if (Array.isArray(src.order)) {
+    for (const id of src.order) {
+      if (WL_DEFAULT_ORDER.includes(id) && !order.includes(id)) order.push(id);
+    }
+  }
+  for (const id of WL_DEFAULT_ORDER) if (!order.includes(id)) order.push(id);
+  const widths = {};
+  const saved = src.widths && typeof src.widths === 'object' ? src.widths : {};
+  for (const id of Object.keys(WL_DEFAULT_WIDTHS)) {
+    const w = typeof saved[id] === 'number' ? clampColumnWidth(saved[id]) : null;
+    widths[id] = w ?? WL_DEFAULT_WIDTHS[id];
+  }
+  return { order, widths };
+}
+
+/** The column at index `from` moved before the one now at index `to` (order.length: the end). */
+export function moveColumn(order, from, to) {
+  if (!Number.isInteger(from) || from < 0 || from >= order.length) return [...order];
+  const rest = [...order.slice(0, from), ...order.slice(from + 1)];
+  const target = Number.isFinite(to) ? Math.round(to) : from;
+  let at = target > from ? target - 1 : target;
+  at = Math.max(0, Math.min(rest.length, at));
+  rest.splice(at, 0, order[from]);
+  return rest;
+}
+
+/**
+ * Pixel widths to draw with. The saved widths, when the data columns plus the remove
+ * column fit `available` (the grid's content width minus its gaps); otherwise the data
+ * columns shrink together in proportion, for display only.
+ */
+export function fitColumnWidths(order, widths, available) {
+  const out = {};
+  const budget = Math.max(0, available - WL_ACTION_WIDTH);
+  let total = 0;
+  for (const id of order) {
+    const w = Number(widths?.[id]);
+    out[id] = Number.isFinite(w) ? Math.max(0, w) : (WL_DEFAULT_WIDTHS[id] ?? 0);
+    total += out[id];
+  }
+  if (total <= budget) return out;
+  const scale = total > 0 ? budget / total : 0;
+  for (const id of order) out[id] = Math.floor(out[id] * scale);
+  return out;
+}
+
+/**
+ * The CSS grid-template-columns value: the data columns in `order` at their widths, then
+ * the remove column, which takes at least its own width and any space the rows have left.
+ */
+export function columnTracks(order, widths) {
+  const tracks = order.map((id) => {
+    const w = Number(widths?.[id]);
+    return `${Number.isFinite(w) ? Math.max(0, Math.round(w)) : WL_DEFAULT_WIDTHS[id]}px`;
+  });
+  tracks.push(`minmax(${WL_ACTION_WIDTH}px, 1fr)`);
+  return tracks.join(' ');
+}
