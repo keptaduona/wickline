@@ -4,14 +4,11 @@
 import { QuoteStream, displayTicker, sourceName } from './datafeed.js';
 import { esc, formatNumber, smartDecimals, fixed } from './util.js';
 import { t } from './i18n.js';
-import { sortedOrder, sectionOf, absChange, changeText, sortValue } from './watchlist.js';
+import { sortedOrder, sectionOf, absChange, changeText, sortValue, WL_DEFAULT_ORDER } from './watchlist.js';
 
 const ICON_STAR = '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="currentColor"/></svg>';
 const ICON_ARROW = '<svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DRAG_START = 5; // pixels the pointer moves before a press becomes a drag
-// Longer texts than these get the smaller font (.wl-tight) to fit the 62px Change and 52px % columns.
-const TIGHT_ABS = 10; // "-12,345.67" fits; a small coin's "-0.00000056" doesn't
-const TIGHT_PCT = 7; // "+12.34%" fits; "+123.45%" doesn't
 
 export class QuoteList {
   /**
@@ -26,7 +23,10 @@ export class QuoteList {
     this.items = [];
     this.active = null;
     this.sort = null; // 'desc' | 'asc': shown sorted by sortBy (the items keep their own order)
-    this.sortBy = 'pct'; // 'pct': % change, 'abs': change
+    this.sortBy = 'pct'; // 'pct': % change, 'abs': change, 'last': last price, 'sym': symbol
+    this.columns = [...WL_DEFAULT_ORDER]; // order of the value cells in each row (#92)
+    this.fitQueue = new Set(); // value cells waiting for their next fit in flushFit
+    this.fitFrame = 0;
     this.quotes = new Map();
     this.names = new Map(); // full symbol -> the company's or fund's name
     this.stream = new QuoteStream((full, q) => this.onQuote(full, q), { useCredits: !!opts.useCredits });
@@ -88,14 +88,31 @@ export class QuoteList {
   }
 
   /**
-   * Shows the rows sorted ('desc', 'asc') by % change (by 'pct') or by change (by 'abs'), or in
-   * their own order (null). Dragging waits for the own order.
+   * Shows the rows sorted ('desc', 'asc') by symbol (by 'sym'), last price (by 'last'), change (by
+   * 'abs') or % change (by 'pct'), or in their own order (null). Dragging waits for the own order.
    */
   setSort(mode, by = 'pct') {
     this.sort = mode === 'desc' || mode === 'asc' ? mode : null;
-    this.sortBy = by === 'abs' ? 'abs' : 'pct';
+    this.sortBy = ['sym', 'last', 'abs', 'pct'].includes(by) ? by : 'pct';
     this.el.classList.toggle('wl-sorted', !!this.sort);
     this.render();
+  }
+
+  /** What a row compares by while sorted: its displayed ticker for 'sym', else its quote's value. */
+  sortKey(full, q) {
+    return this.sortBy === 'sym' ? displayTicker(full) : sortValue(q, this.sortBy);
+  }
+
+  /** The order of the value cells in every row, e.g. ['pct', 'sym', 'last', 'abs'] (#92). */
+  setColumns(order) {
+    const ids = Array.isArray(order) ? [...new Set(order.filter((id) => WL_DEFAULT_ORDER.includes(id)))] : [];
+    this.columns = ids.length === WL_DEFAULT_ORDER.length ? ids : [...WL_DEFAULT_ORDER];
+    this.render();
+  }
+
+  /** Fits every value to its cell again, after a column width changed (#92). */
+  refit() {
+    this.queueFit(this.el.querySelectorAll('.wl-price, .wl-abs, .wl-chg'));
   }
 
   /**
@@ -120,7 +137,7 @@ export class QuoteList {
     const scroll = this.el.scrollTop;
     let hidden = false; // inside a collapsed section
     const entries = this.items.map((it) => (it.section != null ? sectionOf(it.section) : it.full));
-    const order = sortedOrder(entries, (full) => sortValue(this.quotes.get(full), this.sortBy), this.sort);
+    const order = sortedOrder(entries, (full) => this.sortKey(full, this.quotes.get(full)), this.sort);
     this.el.innerHTML = order.map((i) => [this.items[i], i]).map(([it, i]) => {
       if (it.section != null) {
         hidden = !!it.collapsed;
@@ -130,13 +147,16 @@ export class QuoteList {
           <button class="wl-sec-del" title="${esc(t('wl.deleteSection'))}" aria-label="${esc(t('wl.deleteSection'))}">×</button>
         </div>`;
       }
+      const cells = {
+        sym: `<span class="wl-sym"><b>${esc(displayTicker(it.full))}</b><small>${esc(this.nameOf(it))}</small></span>`,
+        last: '<span class="wl-price">—</span>',
+        abs: '<span class="wl-abs">—</span>',
+        pct: '<span class="wl-chg">—</span>',
+      };
       return `
       <div class="wl-row${it.full === this.active ? ' active' : ''}" data-i="${i}" data-sym="${esc(it.full)}" title="${esc(it.name || this.names.get(it.full) || '')}"${hidden ? ' hidden' : ''}>
         ${this.opts.onMove ? '<span class="wl-grip" aria-hidden="true"></span>' : ''}
-        <span class="wl-sym"><b>${esc(displayTicker(it.full))}</b><small>${esc(this.nameOf(it))}</small></span>
-        <span class="wl-price">—</span>
-        <span class="wl-abs">—</span>
-        <span class="wl-chg">—</span>
+        ${this.columns.map((id) => cells[id]).join('')}
         ${onRemove ? `<button class="wl-del" title="${t('common.remove')}" aria-label="${t('common.remove')}">×</button>` : ''}
         ${onStar ? `<button class="wl-star" title="${t('mk.watchToggleTitle')}" aria-label="${t('mk.watchToggleAria')}">${ICON_STAR}</button>` : ''}
       </div>`;
@@ -259,7 +279,7 @@ export class QuoteList {
     if (q.name && q.name !== displayTicker(full)) this.setNames([[full, q.name]]);
     this.paint(full, next, prev && prev.price !== q.price ? (q.price > prev.price ? 'up' : 'down') : false);
     // Sorted: re-sort at most once a second, so rows don't jump on every trade.
-    if (this.sort && sortValue(next, this.sortBy) !== sortValue(prev, this.sortBy) && !this.resortTimer) {
+    if (this.sort && this.sortKey(full, next) !== this.sortKey(full, prev) && !this.resortTimer) {
       this.resortTimer = setTimeout(() => { this.resortTimer = null; if (!this.el.querySelector('.wl-sec-input')) this.render(); }, 1000);
     }
   }
@@ -272,22 +292,55 @@ export class QuoteList {
     const abs = row.querySelector('.wl-abs');
     const decimals = q.precision ?? smartDecimals(q.price);
     price.textContent = formatNumber(q.price, decimals);
+    price.classList.remove('wl-tight');
+    price.removeAttribute('title');
     // The change since the previous close, to the price's own decimals (forex 5, small coins 8).
     const a = changeText(absChange(q), decimals, formatNumber);
+    abs.className = `wl-abs${a.dir ? ` ${a.dir}` : ''}`;
     abs.textContent = a.text;
-    abs.className = `wl-abs${a.dir ? ` ${a.dir}` : ''}${a.text.length > TIGHT_ABS ? ' wl-tight' : ''}`;
+    abs.removeAttribute('title');
     if (q.change == null || !Number.isFinite(q.change)) {
-      chg.textContent = '—';
       chg.className = 'wl-chg';
+      chg.textContent = '—';
     } else {
+      chg.className = `wl-chg ${q.change >= 0 ? 'up' : 'down'}`;
       chg.textContent = `${q.change >= 0 ? '+' : ''}${fixed(q.change, 2)}%`;
-      chg.className = `wl-chg ${q.change >= 0 ? 'up' : 'down'}${chg.textContent.length > TIGHT_PCT ? ' wl-tight' : ''}`;
     }
+    chg.removeAttribute('title');
+    this.queueFit([price, abs, chg]);
     if (flash) {
       price.classList.remove('flash-up', 'flash-down');
       void price.offsetWidth; // restart the animation
       price.classList.add(flash === 'up' ? 'flash-up' : 'flash-down');
     }
+  }
+
+  /** Batches value cells for fitting in the next animation frame, not on every quote tick. */
+  queueFit(els) {
+    for (const el of els) if (el) this.fitQueue.add(el);
+    if (this.fitFrame) return;
+    this.fitFrame = requestAnimationFrame(() => this.flushFit());
+  }
+
+  /**
+   * A value too wide for its column gets the smaller font (.wl-tight); still too wide, it is
+   * clipped with an ellipsis and the full text shows in its tooltip (#92: any column width).
+   * All cells are measured together: writes first, then reads, then writes, so a frame costs
+   * at most two layouts no matter how many quotes arrived.
+   */
+  flushFit() {
+    this.fitFrame = 0;
+    const cells = [...this.fitQueue].filter((el) => el.isConnected);
+    this.fitQueue.clear();
+    if (!cells.length) return;
+    for (const el of cells) {
+      el.classList.remove('wl-tight');
+      el.removeAttribute('title');
+    }
+    const tight = [];
+    for (const el of cells) if (el.clientWidth && el.scrollWidth > el.clientWidth) tight.push(el);
+    for (const el of tight) el.classList.add('wl-tight');
+    for (const el of tight) if (el.scrollWidth > el.clientWidth) el.title = el.textContent;
   }
 
   lastPrice(full) { return this.quotes.get(full)?.price; }

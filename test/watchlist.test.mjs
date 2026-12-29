@@ -4,6 +4,8 @@ import {
   isSection, sectionName, sectionOf, symbolsOf, cleanList, uniqueName, addSection, renameSection,
   removeSection, moveEntry, sectionsBySymbol, nextSort, sortedOrder, uniqueListName, cleanLists,
   loadWatchlists, addList, renameList, removeList, updateList, absChange, changeText, clickSort, sortValue,
+  WL_DEFAULT_ORDER, WL_DEFAULT_WIDTHS, WL_COL_MIN, WL_COL_MAX, WL_ACTION_WIDTH,
+  clampColumnWidth, cleanColumnLayout, moveColumn, fitColumnWidths, columnTracks,
 } from '../public/js/watchlist.js';
 
 let failed = 0;
@@ -134,6 +136,32 @@ test('one column is sorted at a time: the same header cycles, the other starts h
   s = clickSort(s, 'pct'); assert.deepEqual(s, { by: 'pct', mode: 'desc' }); // switching resets to high to low
   s = clickSort(clickSort(s, 'pct'), 'abs'); assert.deepEqual(s, { by: 'abs', mode: 'desc' });
   assert.deepEqual(clickSort(null, 'pct'), { by: 'pct', mode: 'desc' });
+  assert.deepEqual(clickSort(null, 'last'), { by: 'last', mode: 'desc' });
+  assert.deepEqual(clickSort(null, 'sym'), { by: 'sym', mode: 'asc' }); // symbols start A to Z
+  let sym = clickSort(null, 'sym');
+  sym = clickSort(sym, 'sym'); assert.deepEqual(sym, { by: 'sym', mode: 'desc' });
+  sym = clickSort(sym, 'sym'); assert.deepEqual(sym, { by: 'sym', mode: null });
+  assert.deepEqual(clickSort(sym, 'sym'), { by: 'sym', mode: 'asc' });
+});
+
+test('last price and symbols sort inside each section too; blanks stay last', () => {
+  const list = ['AAPL', 'MSFT', 'NVDA', '§Tech', 'IBM', 'AMD', 'TSLA'];
+  const quotes = {
+    AAPL: { price: 200 }, MSFT: { price: 400 }, NVDA: { price: 100 },
+    IBM: { price: 220 }, AMD: { price: 120 }, TSLA: { price: 250.1234 },
+  };
+  const byLast = (mode) => sortedOrder(list, (s) => sortValue(quotes[s], 'last'), mode).map((i) => list[i]);
+  assert.deepEqual(byLast('desc'), ['MSFT', 'AAPL', 'NVDA', '§Tech', 'TSLA', 'IBM', 'AMD']);
+  assert.deepEqual(byLast('asc'), ['NVDA', 'AAPL', 'MSFT', '§Tech', 'AMD', 'IBM', 'TSLA']);
+  const quotesMissing = {};
+  assert.deepEqual(sortedOrder(list, (s) => sortValue(quotesMissing[s], 'last'), 'desc').map((i) => list[i]), list);
+  assert.equal(sortValue(undefined, 'last'), null);
+  const bySym = (mode) => sortedOrder(list, (s) => s.toLowerCase(), mode).map((i) => list[i]);
+  assert.deepEqual(bySym('asc'), ['AAPL', 'MSFT', 'NVDA', '§Tech', 'AMD', 'IBM', 'TSLA']);
+  assert.deepEqual(bySym('desc'), ['NVDA', 'MSFT', 'AAPL', '§Tech', 'TSLA', 'IBM', 'AMD']);
+  const withBlank = ['B', 'A', '', 'C'];
+  assert.deepEqual(sortedOrder(withBlank, (s) => s, 'asc').map((i) => withBlank[i]), ['A', 'B', 'C', '']);
+  assert.deepEqual(list, ['AAPL', 'MSFT', 'NVDA', '§Tech', 'IBM', 'AMD', 'TSLA']);
 });
 
 test('sorting by change orders by the amount, not the %, and still never changes the list', () => {
@@ -155,6 +183,8 @@ test('sorting by change orders by the amount, not the %, and still never changes
   assert.deepEqual(list, before);
   near(sortValue(quotes.AAPL, 'abs'), 5);
   assert.equal(sortValue(quotes.AAPL, 'pct'), quotes.AAPL.change);
+  assert.equal(sortValue(quotes.AAPL, 'last'), 200);
+  assert.equal(sortValue(undefined, 'last'), null);
   assert.equal(sortValue(undefined, 'abs'), null);
 });
 
@@ -200,6 +230,59 @@ test('saved lists load as saved, with the shown one remembered', () => {
   const fixed = cleanLists([null, { id: 'a', name: 'X', list: ['A'] }, { id: 'a', name: 'X', list: ['B'] }, { id: 'b', list: 'nope' }]);
   assert.deepEqual(fixed.map((l) => [l.id, l.name]), [['a', 'X'], ['wl1', 'X (2)']]);
   assert.equal(cleanLists([]), null);
+});
+
+// #92: the watchlist's column widths and order.
+test('saved column layouts are made safe; defaults fill the gaps', () => {
+  assert.deepEqual(cleanColumnLayout(null), { order: WL_DEFAULT_ORDER, widths: WL_DEFAULT_WIDTHS });
+  assert.deepEqual(cleanColumnLayout({ order: ['pct', 'sym', 'pct', 'bogus', 7], widths: { sym: 1, last: 10, abs: 999, pct: 'x' } }),
+    { order: ['pct', 'sym', 'last', 'abs'], widths: { sym: WL_COL_MIN, last: WL_COL_MIN, abs: WL_COL_MAX, pct: WL_DEFAULT_WIDTHS.pct } });
+  assert.deepEqual(cleanColumnLayout({ order: 'oops', widths: { last: 80.4 } }).widths,
+    { sym: WL_DEFAULT_WIDTHS.sym, last: 80, abs: WL_DEFAULT_WIDTHS.abs, pct: WL_DEFAULT_WIDTHS.pct });
+  assert.deepEqual(cleanColumnLayout({ widths: { abs: NaN, sym: null } }).widths, WL_DEFAULT_WIDTHS);
+});
+
+test('column widths are whole pixels within bounds', () => {
+  assert.equal(clampColumnWidth(73.6), 74);
+  assert.equal(clampColumnWidth(1), WL_COL_MIN);
+  assert.equal(clampColumnWidth(999), WL_COL_MAX);
+  assert.equal(clampColumnWidth(NaN), null);
+  assert.equal(clampColumnWidth(50, 60, 100), 60);
+  assert.equal(clampColumnWidth(150, 100, 60), 100); // a reversed range still gives a value inside it
+});
+
+test('a column moves before the column it is dropped on, or to the end', () => {
+  const o = WL_DEFAULT_ORDER;
+  assert.deepEqual(moveColumn(o, 3, 0), ['pct', 'sym', 'last', 'abs']);
+  assert.deepEqual(moveColumn(o, 0, 4), ['last', 'abs', 'pct', 'sym']); // past the last column
+  assert.deepEqual(moveColumn(o, 1, 3), ['sym', 'abs', 'last', 'pct']); // between abs and pct
+  assert.deepEqual(moveColumn(o, 1, 1), o); // before itself: unchanged
+  assert.deepEqual(moveColumn(o, 1, 2), o); // before its next neighbour: unchanged
+  assert.deepEqual(moveColumn(o, 9, 0), o);
+  assert.deepEqual(o, WL_DEFAULT_ORDER);
+});
+
+test('columns shrink together only when the panel has no room; the saved widths stay untouched', () => {
+  const widths = { sym: 59, last: 70, abs: 58, pct: 48 };
+  const room = 59 + 70 + 58 + 48 + WL_ACTION_WIDTH;
+  assert.deepEqual(fitColumnWidths(WL_DEFAULT_ORDER, widths, room), widths);
+  assert.deepEqual(fitColumnWidths(WL_DEFAULT_ORDER, widths, room + 50), widths);
+  const tight = fitColumnWidths(WL_DEFAULT_ORDER, widths, 130); // budget 112 of 235
+  assert.deepEqual(tight, { sym: 28, last: 33, abs: 27, pct: 22 });
+  assert.ok(tight.sym + tight.last + tight.abs + tight.pct <= 130 - WL_ACTION_WIDTH);
+  assert.deepEqual(widths, { sym: 59, last: 70, abs: 58, pct: 48 }); // the given widths are untouched
+  assert.deepEqual(fitColumnWidths(WL_DEFAULT_ORDER, widths, WL_ACTION_WIDTH), { sym: 0, last: 0, abs: 0, pct: 0 });
+});
+
+test('the track list follows the column order and keeps the remove column last', () => {
+  assert.equal(columnTracks(WL_DEFAULT_ORDER, { sym: 59, last: 70, abs: 58, pct: 48 }),
+    `59px 70px 58px 48px minmax(${WL_ACTION_WIDTH}px, 1fr)`);
+  assert.equal(columnTracks(['pct', 'abs', 'sym', 'last'], { last: 70.4, abs: 58, pct: 48, sym: 59 }),
+    `48px 58px 59px 70px minmax(${WL_ACTION_WIDTH}px, 1fr)`);
+  assert.equal(columnTracks(WL_DEFAULT_ORDER, { sym: 0, last: 0, abs: 0, pct: 0 }),
+    `0px 0px 0px 0px minmax(${WL_ACTION_WIDTH}px, 1fr)`);
+  // Every data column (Symbol included) has its own track, in the chosen order.
+  assert.equal(WL_DEFAULT_ORDER.length, 4);
 });
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
